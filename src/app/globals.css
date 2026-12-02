@@ -5436,6 +5436,10 @@ body[data-racing] .mast {
   .nxo-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .nxo-stats > div:nth-child(4) { border-left: 0; padding-left: 0; }
   .nxo-stats > div:nth-child(n + 4) { border-top: 1px solid var(--nx-line); }
+  /* Same open-ended rule at three columns: five stats fill the
+     second row two-thirds of the way across. The last one takes the
+     slack so the rule reaches the right edge. */
+  .nxo-stats > div:last-child { grid-column: -3 / -1; }
   .rc { grid-template-columns: minmax(0, 1fr); }
   .rc-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto; }
   .rc-score { grid-column: 1 / -1; }
@@ -5492,6 +5496,13 @@ body[data-racing] .mast {
   .nxo-stats > div:nth-child(n) { padding-left: 0; border-left: 0; }
   .nxo-stats > div:nth-child(even) { padding-left: 16px; border-left: 1px solid var(--nx-line); }
   .nxo-stats > div:nth-child(n + 3) { border-top: 1px solid var(--nx-line); }
+  /* Five stats into two columns leaves the last one alone on its
+     row. The row rules are drawn per cell, so an orphan draws a
+     rule across its own half and stops dead in open space — a line
+     to nowhere under the row above it. Let the last one take the
+     full width and the rule closes. :last-child rather than
+     :nth-child(5) so it still holds if a stat is added or dropped. */
+  .nxo-stats > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rc-warn { animation: none; }

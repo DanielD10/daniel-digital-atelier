@@ -795,6 +795,13 @@ export default function AtelierRoom3D() {
       anchor: THREE.Vector3;
       shown: (camX: number) => boolean;
       el: HTMLButtonElement;
+      /* Row size in px, cached. The placement below needs to know
+         how far the label reaches before deciding which side of the
+         dot to put it on, and offsetWidth in the render loop is a
+         forced reflow every frame. Labels never change, so this is
+         read on resize and once after the font lands. */
+      rowW: number;
+      rowH: number;
     };
 
     const spotLayer = document.createElement("div");
@@ -817,7 +824,7 @@ export default function AtelierRoom3D() {
         pokeRef.current?.(name);
       });
       spotLayer.appendChild(el);
-      return { name, label, anchor, shown, el };
+      return { name, label, anchor, shown, el, rowW: 0, rowH: 0 };
     };
 
     const spots: Spot[] = [
@@ -862,13 +869,27 @@ export default function AtelierRoom3D() {
     /* Measured from the canvas, not from a media query, so it
        survives rotating the phone and resizing a window. */
     const rig = { narrow: false, tanV: BASE_HALF_V_TAN, tanH: BASE_HALF_V_TAN };
+    const sizeSpots = () => {
+      for (const s of spots) {
+        s.rowW = s.el.offsetWidth;
+        s.rowH = s.el.offsetHeight;
+      }
+    };
+
     const measure = () => {
       const aspect = w / h;
       rig.narrow = isNarrow(aspect);
       rig.tanV = Math.tan(rad(fitFov(aspect) / 2));
       rig.tanH = rig.tanV * aspect;
+      sizeSpots();
     };
     measure();
+    /* The first measurement runs on the fallback face. Once the real
+       one arrives the labels are a different width, and a stale width
+       puts them back off the edge. */
+    if (typeof document !== "undefined" && document.fonts) {
+      document.fonts.ready.then(sizeSpots).catch(() => {});
+    }
     const WAKE_AIM = built.screen.position.clone();
     const WAKE_POS = new THREE.Vector3();
     /**
@@ -1307,12 +1328,40 @@ export default function AtelierRoom3D() {
         if (!live) continue;
         const sx = (projV.x * 0.5 + 0.5) * w;
         const sy = (-projV.y * 0.5 + 0.5) * h;
-        spot.el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%)`;
-        /* The label sits to the right of its dot, which runs it
-           off the edge for anything in the right of the frame —
-           on a phone that is most of "FIND A BOOK". Past the
-           two-thirds mark it hangs off the other side instead. */
-        spot.el.classList.toggle("is-flipped", projV.x > 0.3);
+
+        /* The dot marks the object; the label only names it. So the
+           dot is pinned to the projected point and the label is sent
+           to whichever side has room, instead of centring the whole
+           row on the point and letting half the label hang off the
+           frame — which is what a phone-width canvas did to both
+           "Put a film on" and "Find a book".
+
+           Which side is a question of fit, not of where the dot is:
+           the old test flipped past the two-thirds mark, a fraction
+           that knows nothing about how wide the frame or the words
+           actually are. Right by default, left when the words would
+           not finish before the edge. */
+        const DOT = 5.5;
+        const EDGE = 10;
+        const reach = spot.rowW - DOT;
+        const flip = sx + reach > w - EDGE && sx - reach > EDGE;
+        spot.el.classList.toggle("is-flipped", flip);
+
+        /* Wider than the frame it sits in: no side fits, so centre
+           it and keep it inside rather than picking an edge to spill
+           over. */
+        const tooWide = spot.rowW + EDGE * 2 > w;
+        const halfH = spot.rowH / 2;
+        const cy = Math.min(Math.max(sy, halfH + EDGE), Math.max(halfH + EDGE, h - halfH - EDGE));
+        if (tooWide) {
+          const cx = Math.min(Math.max(sx, spot.rowW / 2), Math.max(spot.rowW / 2, w - spot.rowW / 2));
+          spot.el.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -50%)`;
+        } else if (flip) {
+          /* Row is reversed, so the dot is the right-hand end. */
+          spot.el.style.transform = `translate(${sx + DOT}px, ${cy}px) translate(-100%, -50%)`;
+        } else {
+          spot.el.style.transform = `translate(${sx - DOT}px, ${cy}px) translate(0, -50%)`;
+        }
         spot.el.classList.toggle("is-near", hoverName === spot.name);
       }
 
