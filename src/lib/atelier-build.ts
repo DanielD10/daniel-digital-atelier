@@ -446,6 +446,8 @@ export type Built = {
     speakerCones: THREE.Mesh[];
     posters: THREE.Mesh[];
     towerMats: THREE.MeshStandardMaterial[];
+    /** The old geometric skyline, retired when the baked city is up. */
+    cityGroup: THREE.Group;
     rainMat: THREE.ShaderMaterial;
     signs: THREE.Mesh[];
     ledGlowA: THREE.PointLight;
@@ -3114,7 +3116,7 @@ export function buildRoom(): Built {
 
   /* Photographs, for the scenes that have them. They hang behind
      the void shell, so they are only ever seen through the glass. */
-  const vistas = buildVistas(VISTA_SPECS);
+  const vistas = buildVistas(VISTA_SPECS, lowPower());
   root.add(vistas.group);
 
   const rC = rand(131);
@@ -3562,6 +3564,7 @@ export function buildRoom(): Built {
       speakerCones,
       posters,
       towerMats,
+      cityGroup,
       rainMat,
       signs,
       ledGlowA,

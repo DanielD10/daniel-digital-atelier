@@ -949,6 +949,20 @@ export default function AtelierRoom3D() {
     const skyBot = new THREE.Color();
     const vistaTint = new THREE.Color();
     const WHITE = new THREE.Color(0xffffff);
+    /* The hour, as the baked window scenes take it. Allocated once:
+       this is set every frame. */
+    const vistaEnv = {
+      light: new THREE.Color(),
+      haze: new THREE.Color(),
+      top: new THREE.Color(),
+      mid: new THREE.Color(),
+      bot: new THREE.Color(),
+      day: 0,
+      stars: 1,
+      lights: 1,
+      time: 0,
+    };
+    const lightTmp = new THREE.Color();
     const sunPos = new THREE.Vector3();
     const cityCol = new THREE.Color();
     const fogCol = new THREE.Color();
@@ -1098,6 +1112,11 @@ export default function AtelierRoom3D() {
       p.vistaMat.uniforms.uScene.value = s.view;
       p.vistaMat.uniforms.uTime.value = reduced ? 0 : t;
       p.vista.visible = !photo;
+      /* The old skyline is real geometry far out past the pane, and
+         because the pane writes no depth it drew straight over it —
+         two cities on top of each other. Once the baked city is up it
+         is the city, and the geometry goes. */
+      p.cityGroup.visible = !(photo && built.vistas.lit(s.view));
 
       p.rainMat.uniforms.uTime.value = reduced ? 0 : t;
       /* Weather belongs to the view. A mountain range behind a
@@ -1175,6 +1194,28 @@ export default function AtelierRoom3D() {
       vistaTint.copy(skyMid).lerp(WHITE, 0.55).multiplyScalar(0.45 + 0.55 * (1 - night));
       vistaTint.lerp(WHITE, 1 - night);
       built.vistas.tint(vistaTint);
+
+      /* The baked scenes are lit rather than tinted. Their light is
+         the room's own sun and ambient, scaled down to suit an
+         albedo — the same two lamps, so a dusk that turns the room
+         orange turns the city orange with it. The haze is the sky's
+         horizon colour, so distance always fades toward the sky that
+         is actually behind it, and the windows come on with the
+         room's own sense of how lit the city is. */
+      if (photo && built.vistas.lit(s.view)) {
+        vistaEnv.light.copy(built.lamps.ambient.color).multiplyScalar(cur.ambI * 0.2);
+        lightTmp.copy(built.lamps.sun.color).multiplyScalar(cur.sunI * 0.2);
+        vistaEnv.light.add(lightTmp);
+        vistaEnv.top.copy(vu.uTop.value as THREE.Color);
+        vistaEnv.mid.copy(vu.uMid.value as THREE.Color);
+        vistaEnv.bot.copy(vu.uBot.value as THREE.Color);
+        vistaEnv.haze.copy(vistaEnv.bot);
+        vistaEnv.day = Math.min(1, Math.max(0, (cur.sunI - 0.3) / 3.3));
+        vistaEnv.stars = starAmt;
+        vistaEnv.lights = cur.city;
+        vistaEnv.time = reduced ? 0 : t;
+        built.vistas.env(vistaEnv);
+      }
 
       // Screens.
       const monitorFocus = touch("monitor");
