@@ -52,9 +52,18 @@ function ensure(): HTMLAudioElement | null {
   if (typeof window === "undefined") return null;
   if (audio) return audio;
 
-  const el = new Audio(SRC);
-  el.loop = true;
+  /* Order matters here, and getting it wrong is invisible.
+     `new Audio(SRC)` sets src in the constructor, which starts the
+     fetch on the spot — setting preload="none" on the next line is
+     already too late, and the whole track came down on every visit
+     to the Lab whether or not anyone pressed play. On a phone that
+     is half a megabyte competing with the three.js chunks for the
+     same connection, to play nothing. Empty constructor, preload
+     first, src last. */
+  const el = new Audio();
   el.preload = "none";
+  el.loop = true;
+  el.src = SRC;
   el.volume = 0;
   el.addEventListener("error", () => set({ available: false, playing: false }));
   audio = el;
@@ -157,7 +166,43 @@ export function armAmbient(): void {
   if (armed || typeof window === "undefined") return;
   armed = true;
 
-  void playAmbient();
+  /* The speculative attempt waits for an idle moment, the gesture
+     listeners below do not.
+
+     preload="none" governs the element until something asks it to
+     play; play() then fetches the whole track, and it does that
+     even when the browser is about to refuse the playback. So this
+     one call pulled half a megabyte down the same connection as
+     the three.js chunks, on every arrival, to make a sound that on
+     a phone is refused every single time — iOS has no "visited
+     often" exemption to land on.
+
+     Deferring it keeps the behaviour and drops it out of the
+     critical path: where the attempt would have been allowed it
+     still is, a moment later. A gesture is the case that reliably
+     works, and a download the user just asked for by touching the
+     page is one worth making, so that path stays immediate. */
+  /* Not requestIdleCallback: it fires in the first gap after parse,
+     which is before the chunks have even finished arriving, so the
+     fetch lands in the middle of the load exactly as before.
+
+     And not at all where a pointer is coarse. The "visited often"
+     exemption is a desktop Chrome behaviour; a touch browser
+     refuses un-gestured audio every time without exception, so the
+     attempt there is not a long shot, it is a guaranteed miss that
+     costs half a megabyte. Those devices wait for the gesture,
+     which is the one thing that does work. */
+  const speculative = !window.matchMedia("(pointer: coarse)").matches;
+  if (speculative) {
+    const attempt = () => {
+      const idle = window.requestIdleCallback ?? ((fn: () => void) => window.setTimeout(fn, 400));
+      idle(() => {
+        if (!state.playing && !userStopped) void playAmbient();
+      });
+    };
+    if (document.readyState === "complete") attempt();
+    else window.addEventListener("load", attempt, { once: true });
+  }
 
   const kick = () => {
     detach();

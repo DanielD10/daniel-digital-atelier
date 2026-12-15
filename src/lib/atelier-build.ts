@@ -528,6 +528,42 @@ export function disposeEnvScene(s: THREE.Scene) {
   });
 }
 
+/**
+ * Whether to build for a device that will struggle.
+ *
+ * A phone pays for a shadow map twice: once in memory, where a
+ * 2048 depth buffer is sixteen megabytes against a budget far
+ * tighter than a desktop's, and again on every frame it has to
+ * fill. It also gets the least back, because the screen showing
+ * the result is four inches wide — the extra texels resolve
+ * detail the display cannot draw.
+ *
+ * So the quality tier follows the device rather than being one
+ * number for everyone. Desktop keeps the room exactly as it was
+ * authored. The test is deliberately conservative: a coarse
+ * pointer means touch, and the core and memory floors catch the
+ * cheap laptops that report a fine pointer and then render like
+ * a phone. Anything unknown is treated as capable, so a browser
+ * that withholds these hints gets the full room rather than a
+ * reduced one on a guess.
+ */
+function lowPower(): boolean {
+  if (typeof window === "undefined") return false;
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const cores = navigator.hardwareConcurrency ?? 8;
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+  return coarse || cores <= 4 || mem <= 4;
+}
+
+/* Read once per build, not per light: the media query and the
+   hardware hints are stable for the life of the page, and the two
+   shadow casters must agree on the tier. Desktop values are the
+   authored ones — 2048 over the tightened frustum, 1024 for the
+   lamp — so nothing about the room changes on the machines that
+   can afford it. */
+const SHADOW_SUN = lowPower() ? 1024 : 2048;
+const SHADOW_LAMP = lowPower() ? 512 : 1024;
+
 export function buildRoom(): Built {
   const root = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -3422,7 +3458,7 @@ export function buildRoom(): Built {
      between the resolution and the tighter fit this is about
      two and a half times the shadow detail per metre, for one
      extra megabyte of depth buffer. */
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(SHADOW_SUN, SHADOW_SUN);
   sun.shadow.camera.near = 0.5;
   sun.shadow.camera.far = 20;
   sun.shadow.camera.left = -4.2;
@@ -3457,7 +3493,7 @@ export function buildRoom(): Built {
   deskLamp.position.set(0.56, DESK_Y + 0.43, DESK_Z + 0.1);
   deskLamp.target.position.set(0.18, DESK_Y, DESK_Z + 0.22);
   deskLamp.castShadow = true;
-  deskLamp.shadow.mapSize.set(1024, 1024);
+  deskLamp.shadow.mapSize.set(SHADOW_LAMP, SHADOW_LAMP);
   deskLamp.shadow.bias = -0.0035;
   deskLamp.shadow.camera.near = 0.08;
   deskLamp.shadow.camera.far = 4.5;
