@@ -233,6 +233,12 @@ const LAYER_FRAG = /* glsl */ `
     bool beacon = b > 0.9;
     float blink = beacon ? 0.15 + 0.85 * step(0.62, fract(uTime * 0.55)) : 1.0;
     float gain = beacon ? 3.6 : 1.25;
+    // A lighthouse: warm white, and a slow sweep that flares as the
+    // beam comes round.
+    if (b > 0.7 && b < 0.8) {
+      lc = vec3(1.0, 0.82, 0.55);
+      gain = 0.5 + 3.4 * pow(max(0.0, sin(uTime * 0.9)), 10.0);
+    }
     c += lc * light * gain * uLights * blink * (1.0 - hz * 0.6);
     gl_FragColor = vec4(c, a.a * uOpacity);
     #include <tonemapping_fragment>
@@ -320,6 +326,174 @@ const SKY_FRAG = /* glsl */ `
       float cl = smoothstep(0.5, 0.78, n) * band;
       vec3 under = mix(uBot * 1.7 + vec3(0.012, 0.008, 0.02), vec3(0.82, 0.86, 0.92), uDay);
       col = mix(col, under, cl * 0.55);
+    #endif
+
+    #if SCENE == 2 || SCENE == 7
+      // Fair-weather cumulus by day, gone by night: high country and
+      // open farmland both want big sky with some weather in it.
+      float cb = smoothstep(0.08, 0.35, t) * (1.0 - smoothstep(0.7, 1.0, t));
+      float cn = fbm(vec2(m.x * 0.045 + uTime * 0.004, m.y * 0.11));
+      float cc = smoothstep(0.55, 0.8, cn) * cb * (0.25 + 0.75 * uDay);
+      vec3 lit = mix(uMid * 1.25, vec3(0.95, 0.95, 0.97), uDay);
+      vec3 base = mix(uBot * 0.9, vec3(0.62, 0.67, 0.75), uDay);
+      col = mix(col, mix(base, lit, smoothstep(0.55, 0.85, cn + t * 0.2)), cc * 0.8);
+    #endif
+
+    #if SCENE == 5
+      // The desert night has the best sky on earth: the Milky Way, a
+      // band of unresolved stars split by dust, laid across the dark.
+      float mwk = uStars * smoothstep(0.1, 0.5, t);
+      if (mwk > 0.001) {
+        vec2 q = m - vec2(uSize.x * 0.42, uSize.y * 0.36);
+        float along = q.x * 0.86 + q.y * 0.51;
+        float across = -q.x * 0.51 + q.y * 0.86;
+        float core = exp(-pow(across / 3.2, 2.0));
+        float dust = smoothstep(0.42, 0.7, fbm(vec2(along * 0.18, across * 0.55) + 4.0));
+        float glow = core * (0.55 + 0.45 * fbm(vec2(along * 0.3, across * 0.9))) * (1.0 - dust * 0.75);
+        col += vec3(0.62, 0.6, 0.72) * glow * 0.11 * mwk;
+        vec2 sc = floor(m / 0.11);
+        float sh = hash(sc + 17.0);
+        if (sh < 0.35 * core) {
+          vec2 sp = (sc + 0.5) * 0.11;
+          col += vec3(0.9, 0.88, 0.95) * smoothstep(0.016, 0.0, length(m - sp)) * 0.9 * mwk * (1.0 - dust * 0.8);
+        }
+      }
+    #endif
+
+    #if SCENE == 8
+      // Sundown: a big sun sitting just on the plains, its glow, and long
+      // thin cloud lit gold from beneath.
+      vec2 sunP = vec2(uSize.x * 0.425, uSize.y * 0.258);
+      vec2 d = (m - sunP) / vec2(1.0, 1.0);
+      float r = length(d);
+      float disc = smoothstep(0.78, 0.7, r);
+      vec3 sunC = vec3(1.0, 0.62, 0.3);
+      col += sunC * (exp(-r * 0.7) * 0.42 + exp(-r * 0.14) * 0.16);
+      // Long cloud, broken up: stretched noise thresholded by a second,
+      // slower noise so the bands come and go instead of ruling lines.
+      float sb = smoothstep(0.05, 0.25, t) * (1.0 - smoothstep(0.75, 1.0, t));
+      float sn = fbm(vec2(m.x * 0.028 + uTime * 0.003, m.y * 0.3));
+      float br = fbm(vec2(m.x * 0.012 + 7.0, m.y * 0.08));
+      float scl = smoothstep(0.5, 0.7, sn) * smoothstep(0.42, 0.6, br) * sb;
+      vec3 rim = mix(vec3(0.5, 0.16, 0.2), vec3(1.0, 0.58, 0.28), exp(-r * 0.09));
+      col = mix(col, rim, scl * 0.7);
+      // The disc itself stays orange: a low sun is seen through a lot of
+      // air, and a white one reads as noon pasted on the horizon.
+      vec3 limb = vec3(1.0, 0.42, 0.12) * 2.4;
+      vec3 core = vec3(1.0, 0.82, 0.5) * 4.5;
+      col = mix(col, mix(limb, core, smoothstep(0.66, 0.15, r)), disc);
+    #endif
+
+    #if SCENE == 6
+      // Aurora: curtains of light, green at their foot and violet up
+      // where the air is thin, made of fine vertical rays that drift.
+      float ak = smoothstep(0.05, 0.25, t);
+      float x = m.x;
+      float fold = sin(x * 0.11 + uTime * 0.05) * 2.2 + sin(x * 0.047 - uTime * 0.03) * 3.0
+                 + (fbm(vec2(x * 0.03, uTime * 0.02)) - 0.5) * 5.0;
+      float foot = uSize.y * 0.262 + fold * 0.3;
+      float h = (m.y - foot);
+      float rays = 0.55 + 0.45 * fbm(vec2(x * 1.9 + fold * 2.0, uTime * 0.12));
+      float body = smoothstep(-0.2, 0.6, h) * exp(-max(h, 0.0) / 4.2);
+      float curtain = body * rays * (0.6 + 0.4 * sin(x * 0.07 + uTime * 0.08));
+      vec3 green = vec3(0.16, 1.0, 0.52);
+      vec3 violet = vec3(0.6, 0.25, 0.9);
+      vec3 ac = mix(green, violet, smoothstep(1.5, 6.5, h));
+      col += ac * curtain * 0.55 * ak;
+      // Second, fainter curtain behind.
+      float foot2 = uSize.y * 0.29 + sin(x * 0.08 + 1.3 + uTime * 0.04) * 1.6;
+      float h2 = m.y - foot2;
+      float c2 = smoothstep(-0.2, 0.5, h2) * exp(-max(h2, 0.0) / 3.0) * (0.5 + 0.5 * fbm(vec2(x * 1.4, uTime * 0.1 + 3.0)));
+      col += green * c2 * 0.22 * ak;
+    #endif
+
+    #if SCENE == 1
+      // Deep space: colour in the dust, more stars, and the bright ones
+      // throwing the four-point spikes a camera sees.
+      float neb = fbm(m * 0.06 + vec2(3.0, 7.0));
+      float neb2 = fbm(m * 0.11 + vec2(11.0, 2.0));
+      float lanes = smoothstep(0.45, 0.65, fbm(m * 0.09 + 20.0));
+      vec3 nc = mix(vec3(0.35, 0.08, 0.42), vec3(0.06, 0.32, 0.45), neb2);
+      nc = mix(nc, vec3(0.75, 0.2, 0.35), smoothstep(0.6, 0.8, neb) * 0.6);
+      col += nc * smoothstep(0.38, 0.78, neb) * 0.16 * (1.0 - lanes * 0.85);
+      vec2 dc = floor(m / 0.14);
+      if (hash(dc + 5.0) < 0.22) {
+        vec2 dp = (dc + 0.5) * 0.14;
+        col += mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.85, 0.7), hash(dc + 9.0)) * smoothstep(0.014, 0.0, length(m - dp)) * 0.7;
+      }
+      vec2 bc = floor(m / 2.6);
+      if (hash(bc + 31.0) < 0.12) {
+        vec2 bp = (bc + 0.3 + 0.4 * vec2(hash(bc + 1.0), hash(bc + 2.0))) * 2.6;
+        vec2 bd = abs(m - bp);
+        float spike = exp(-bd.x * 60.0) * exp(-bd.y * 1.6) + exp(-bd.y * 60.0) * exp(-bd.x * 1.6);
+        col += vec3(0.85, 0.9, 1.0) * (spike * 0.5 + smoothstep(0.06, 0.0, length(bd)) * 1.4);
+      }
+    #endif
+
+    #if SCENE == 3 || SCENE == 9
+      // The sea. Live, because water is the one thing in a landscape
+      // that is never still. Below the horizon the plane becomes a
+      // flat ocean in perspective: waves shrink toward the horizon, the
+      // surface turns to a mirror of the sky as it gets there, and a
+      // path of glitter runs out under the light.
+      float hz = HORIZON + 0.0075;
+      #if SCENE == 9
+        float rough = 1.0;
+      #else
+        float rough = 0.45;
+      #endif
+      if (vUv.y < hz) {
+        float dv = max(0.0006, hz - vUv.y);
+        float z = 1.0 / dv;
+        vec2 p = vec2((vUv.x - 0.43) * z * 2.2, z * 0.42);
+        float w1 = fbm(p * vec2(1.0, 3.0) + vec2(uTime * 0.05, uTime * 0.35));
+        float w2 = fbm(p * vec2(2.3, 6.0) + vec2(-uTime * 0.08, uTime * 0.6));
+        float wave = w1 * 0.6 + w2 * 0.4;
+        float fres = pow(clamp(1.0 - dv / 0.05, 0.0, 1.0), 2.2);
+        vec3 deep = mix(vec3(0.004, 0.02, 0.03), vec3(0.02, 0.09, 0.12), uDay);
+        vec3 refl = mix(uBot, uMid, 0.25);
+        vec3 sea = mix(deep, refl, 0.2 + 0.75 * fres);
+        sea *= 0.85 + 0.3 * (wave - 0.5) * (1.0 + rough);
+        // Crests: whitecaps in a storm, a sheen otherwise.
+        float crest = smoothstep(0.62 - rough * 0.06, 0.78, wave);
+        sea = mix(sea, mix(refl * 1.3, vec3(0.75, 0.8, 0.82), rough * 0.6), crest * (0.25 + rough * 0.35) * (1.0 - fres * 0.6));
+        // Glitter under the light.
+        float lx = 0.43;
+        float spread = 0.002 + dv * 0.9;
+        float path = exp(-pow((vUv.x - lx) / spread, 2.0));
+        float spark = pow(clamp(w2 * 1.15, 0.0, 1.0), 9.0);
+        vec3 lc = mix(vec3(0.75, 0.82, 1.0) * 0.6, mix(uBot * 2.0, vec3(1.0, 0.95, 0.85), uDay), uDay);
+        #if SCENE == 9
+          lc *= 0.3;
+        #endif
+        sea += lc * path * spark * 3.0 * (1.0 - fres * 0.5);
+        // Soft line where sea meets sky, so the horizon is not a cut.
+        sea = mix(sea, col, smoothstep(0.0012, 0.0, dv) * 0.6);
+        col = sea;
+      }
+    #endif
+
+    #if SCENE == 9
+      // Storm: a low, heavy deck moving fast, lit from inside by
+      // lightning now and then.
+      if (vUv.y >= HORIZON + 0.0075) {
+        vec2 cp = vec2(m.x * 0.05 + uTime * 0.03, m.y * 0.12 - uTime * 0.004);
+        float cd = fbm(cp) * 0.6 + fbm(cp * 2.3 + 5.0) * 0.4;
+        vec3 dark = mix(uTop * 0.6, uMid * 0.7, smoothstep(0.3, 0.7, cd));
+        col = mix(col, dark, smoothstep(0.02, 0.2, t) * 0.92);
+        float slot = floor(uTime * 1.7);
+        float strike = step(0.93, hash(vec2(slot, 3.0)));
+        float flash = strike * exp(-fract(uTime * 1.7) * 7.0) * (0.6 + 0.4 * hash(vec2(slot, 9.0)));
+        float where = exp(-pow((vUv.x - (0.34 + 0.18 * hash(vec2(slot, 5.0)))) / 0.05, 2.0));
+        col += vec3(0.75, 0.8, 1.0) * flash * (0.25 + where * 0.9) * smoothstep(0.1, 0.6, cd);
+      }
+    #endif
+
+    #if SCENE == 3
+      // A moon over the sea at night; by day the sun is out of frame.
+      vec2 moonP = vec2(uSize.x * 0.43, uSize.y * 0.315);
+      float mr = length(m - moonP);
+      col += vec3(0.85, 0.88, 0.95) * (smoothstep(0.62, 0.55, mr) * 1.4 + exp(-mr * 0.5) * 0.12) * uStars;
     #endif
 
     gl_FragColor = vec4(col, 1.0);
@@ -668,7 +842,7 @@ export function buildVistas(specs: VistaSpec[], low = false): VistaSet {
  */
 const NEAR: Pick<VistaLayer, "depth" | "rect"> = { depth: 1.2, rect: [0.13, 0.05, 0.87, 0.7] };
 const MID: Pick<VistaLayer, "depth" | "rect"> = { depth: 3.5, rect: [0.18, 0.07, 0.82, 0.58] };
-const FAR: Pick<VistaLayer, "depth" | "rect"> = { depth: 8.0, rect: [0.21, 0.09, 0.79, 0.5] };
+const FAR: Pick<VistaLayer, "depth" | "rect"> = { depth: 8.0, rect: [0.26, 0.09, 0.72, 0.5] };
 const SKY_DEPTH = 16;
 
 /** A baked scene's three layers, by folder, with their haze. */
@@ -685,8 +859,47 @@ function baked(scene: number, dir: string, haze: { far: [number, number]; mid: [
   };
 }
 
+/**
+ * How a baked scene departs from the room's own sky.
+ *
+ * The room's night palette is a city's: a purple sky over a magenta
+ * glow, which is light pollution, and right through the city window.
+ * Behind a mountain range it turns the snow pink. A scene can carry
+ * its own night, which takes over as the sun goes down, and a little
+ * cool moonlight so snow still reads after dark.
+ *
+ * Some scenes are a time of day by definition — a sunset window is
+ * always a sunset — and pin their light whatever the clock says.
+ */
+export type VistaMood = {
+  /** moon is the light on the land at night, replacing the room's. */
+  night?: { top: number; mid: number; bot: number; moon: number };
+  fixed?: { top: number; mid: number; bot: number; light: number; day: number; stars: number; lights: number };
+};
+
+/* Keep in step with SCENE_MOODS in tools/vistas/common.py, which the
+   bake preview uses to show each scene as the room will light it. */
+export const VISTA_MOODS: Record<number, VistaMood> = {
+  1: { fixed: { top: 0x010108, mid: 0x040514, bot: 0x080818, light: 0xc8c0b8, day: 1, stars: 1, lights: 1 } },
+  2: { night: { top: 0x03050b, mid: 0x0d1428, bot: 0x2a3348, moon: 0x3a4152 } },
+  3: { night: { top: 0x020409, mid: 0x0a1226, bot: 0x1e2a44, moon: 0x343c4e } },
+  5: { night: { top: 0x020309, mid: 0x0b0f24, bot: 0x2e2c44, moon: 0x4a4452 } },
+  6: { fixed: { top: 0x010409, mid: 0x03141e, bot: 0x0c3036, light: 0x34505a, day: 0, stars: 1, lights: 1 } },
+  7: { night: { top: 0x02040a, mid: 0x0b1428, bot: 0x25334a, moon: 0x3e4658 } },
+  8: { fixed: { top: 0x2a1d4a, mid: 0xb04a5a, bot: 0xffb35c, light: 0x8a5034, day: 0.35, stars: 0, lights: 0 } },
+  9: { fixed: { top: 0x15191f, mid: 0x2a333c, bot: 0x46525c, light: 0x4a525a, day: 0.3, stars: 0, lights: 1 } },
+};
+
 export const VISTA_SPECS: VistaSpec[] = [
   baked(0, "city", { far: [0.32, 0.55], mid: [0.12, 0.45], near: [0.02, 0] }),
+  baked(1, "space", { far: [0, 0], mid: [0, 0], near: [0, 0] }),
+  baked(2, "mountains", { far: [0.06, 0.34], mid: [0.06, 0.3], near: [0, 0] }),
+  baked(3, "ocean", { far: [0.25, 0.4], mid: [0.05, 0.2], near: [0, 0] }),
+  baked(5, "desert", { far: [0.1, 0.3], mid: [0.04, 0.22], near: [0, 0] }),
+  baked(6, "aurora", { far: [0.1, 0.35], mid: [0.04, 0.25], near: [0, 0] }),
+  baked(7, "snowfield", { far: [0.12, 0.35], mid: [0.05, 0.2], near: [0, 0] }),
+  baked(8, "sunset", { far: [0.18, 0.5], mid: [0.06, 0.3], near: [0, 0] }),
+  baked(9, "storm", { far: [0.3, 0.4], mid: [0.08, 0.2], near: [0, 0] }),
   {
     scene: 4, // Forest
     layers: [

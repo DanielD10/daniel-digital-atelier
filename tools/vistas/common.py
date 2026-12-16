@@ -68,6 +68,10 @@ class Frame:
     def size(self) -> tuple[int, int]:
         return self.width, self.height
 
+    @property
+    def w(self) -> int:
+        return self.width
+
     def y(self, v: float) -> float:
         """Plane v to image row (row 0 is the top, v grows upward)."""
         return (1.0 - (v - self.v0) / (self.v1 - self.v0)) * self.height
@@ -89,7 +93,13 @@ class Frame:
 # one, and u 0.25-0.75. The margins cover pointer drift and breathing.
 NEAR = Frame(1.2, 0.13, 0.05, 0.87, 0.70, 2048)
 MID = Frame(3.5, 0.18, 0.07, 0.82, 0.58, 2560)
-FAR = Frame(8.0, 0.21, 0.09, 0.79, 0.50, 1536)
+FAR = Frame(8.0, 0.26, 0.09, 0.72, 0.50, 2048)
+
+
+def sized(frame: Frame, width: int) -> Frame:
+    """The same plane rect at a different pixel width. The rect is what
+    has to match the app; the width only sets the sharpness."""
+    return Frame(frame.depth, frame.u0, frame.v0, frame.u1, frame.v1, width)
 
 
 # ── Noise ────────────────────────────────────────────────────────────
@@ -179,34 +189,40 @@ class Layer:
         return a[..., :3][..., ::-1]
 
     def save(self, folder: str, name: str, lo: bool = True) -> dict:
-        os.makedirs(folder, exist_ok=True)
-        rgba = np.clip(bleed(self.rgba()) * 255 + 0.5, 0, 255).astype(np.uint8)
-        aux = np.clip(self.aux_rgb() * 255 + 0.5, 0, 255).astype(np.uint8)
-        out = {}
-        for suffix, scale in (("", 1), (".lo", 2)) if lo else (("", 1),):
-            a_img, x_img = rgba, aux
-            if scale > 1:
-                a_img = cv2.resize(rgba, (self.w // scale, self.h // scale), interpolation=cv2.INTER_AREA)
-                # Bright points vanish when averaged down; keep most of
-                # their peak so a lit window survives the halving.
-                x_img = cv2.resize(aux, (self.w // scale, self.h // scale), interpolation=cv2.INTER_AREA)
-                peak = cv2.resize(cv2.dilate(aux, np.ones((scale, scale), np.uint8)),
-                                  (self.w // scale, self.h // scale), interpolation=cv2.INTER_NEAREST)
-                x_img[..., 0] = np.maximum(x_img[..., 0], (peak[..., 0] * 0.8).astype(np.uint8))
-                x_img[..., 2] = np.where(x_img[..., 0] > 8, peak[..., 2], x_img[..., 2])
-            ap = os.path.join(folder, f"{name}{suffix}.webp")
-            xp = os.path.join(folder, f"{name}.aux{suffix}.webp")
-            Image.fromarray(a_img, "RGBA").save(ap, "WEBP", quality=86, method=6, alpha_quality=90)
-            # On disk the channels are reordered: light in G, depth in R,
-            # hue in B. Lossy WebP keeps colour at half resolution and
-            # green carries most of the luma, so the one signal that has
-            # to stay sharp — which windows are lit — goes there. Depth is
-            # smooth and hue only matters where light is, so both survive
-            # the softer channels.
-            disk = np.stack([x_img[..., 1], x_img[..., 0], x_img[..., 2]], axis=-1)
-            Image.fromarray(disk, "RGB").save(xp, "WEBP", quality=90, method=6)
-            out[suffix or "hi"] = (os.path.getsize(ap), os.path.getsize(xp))
-        return out
+        return save_maps(self.rgba(), self.aux_rgb(), folder, name, lo)
+
+
+def save_maps(rgba_f: np.ndarray, aux_f: np.ndarray, folder: str, name: str, lo: bool = True) -> dict:
+    """Write albedo and aux, full and half size. aux_f is (light, depth, hue)."""
+    os.makedirs(folder, exist_ok=True)
+    h, w = rgba_f.shape[:2]
+    rgba = np.clip(bleed(rgba_f) * 255 + 0.5, 0, 255).astype(np.uint8)
+    aux = np.clip(aux_f * 255 + 0.5, 0, 255).astype(np.uint8)
+    out = {}
+    for suffix, scale in (("", 1), (".lo", 2)) if lo else (("", 1),):
+        a_img, x_img = rgba, aux
+        if scale > 1:
+            a_img = cv2.resize(rgba, (w // scale, h // scale), interpolation=cv2.INTER_AREA)
+            # Bright points vanish when averaged down; keep most of
+            # their peak so a lit window survives the halving.
+            x_img = cv2.resize(aux, (w // scale, h // scale), interpolation=cv2.INTER_AREA)
+            peak = cv2.resize(cv2.dilate(aux, np.ones((scale, scale), np.uint8)),
+                              (w // scale, h // scale), interpolation=cv2.INTER_NEAREST)
+            x_img[..., 0] = np.maximum(x_img[..., 0], (peak[..., 0] * 0.8).astype(np.uint8))
+            x_img[..., 2] = np.where(x_img[..., 0] > 8, peak[..., 2], x_img[..., 2])
+        ap = os.path.join(folder, f"{name}{suffix}.webp")
+        xp = os.path.join(folder, f"{name}.aux{suffix}.webp")
+        Image.fromarray(a_img, "RGBA").save(ap, "WEBP", quality=86, method=6, alpha_quality=90)
+        # On disk the channels are reordered: light in G, depth in R,
+        # hue in B. Lossy WebP keeps colour at half resolution and
+        # green carries most of the luma, so the one signal that has
+        # to stay sharp — which windows are lit — goes there. Depth is
+        # smooth and hue only matters where light is, so both survive
+        # the softer channels.
+        disk = np.stack([x_img[..., 1], x_img[..., 0], x_img[..., 2]], axis=-1)
+        Image.fromarray(disk, "RGB").save(xp, "WEBP", quality=90, method=6)
+        out[suffix or "hi"] = (os.path.getsize(ap), os.path.getsize(xp))
+    return out
 
 
 def bleed(rgba: np.ndarray) -> np.ndarray:
@@ -251,16 +267,66 @@ def mix(a, b, t):
 
 # ── Preview ──────────────────────────────────────────────────────────
 
-# Rough stand-ins for the hour's light, so a bake can be judged without
-# the browser. The real values come from the room's mood table.
+def _lin(hexs):
+    c = np.array(hexrgb(hexs), np.float32)
+    return tuple(np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).tolist())
+
+
+def _light(amb, amb_i, sun, sun_i):
+    a, s_ = _lin(amb), _lin(sun)
+    return tuple(a[i] * amb_i * 0.2 + s_[i] * sun_i * 0.2 for i in range(3))
+
+
+# The room's own mood table (AtelierRoom3D MOODS), turned into what the
+# driver hands the layer shader: linear light, the sky's three colours,
+# haze = the sky's horizon colour, and how lit the city is.
 HOURS = {
-    "day": dict(day=1.0, sun=(1.0, 0.98, 0.94), amb=(0.18, 0.22, 0.32), haze=hexrgb("#b9cbe0"),
-                top=hexrgb("#4f7fbf"), mid=hexrgb("#8fb3dc"), bot=hexrgb("#d6e2ee"), lights=0.0),
-    "dusk": dict(day=0.45, sun=(1.0, 0.62, 0.38), amb=(0.16, 0.12, 0.22), haze=hexrgb("#e59a74"),
-                 top=hexrgb("#2a2a5c"), mid=hexrgb("#8a4f7a"), bot=hexrgb("#f0a070"), lights=0.75),
-    "night": dict(day=0.0, sun=(1, 1, 1), amb=(0.075, 0.085, 0.15), haze=hexrgb("#3a2350"),
-                  top=hexrgb("#07061a"), mid=hexrgb("#241048"), bot=hexrgb("#5a2058"), lights=1.0),
+    "day": dict(light=_light("b4d0f0", 1.5, "fff4e2", 3.6), top="3f6ea8", mid="7aa8d0", bot="b8cfe0", lights=0.0, day=1.0),
+    "dusk": dict(light=_light("7a4a7a", 0.6, "ff8a4a", 1.4), top="241546", mid="79356d", bot="ef7a3c", lights=0.85, day=0.33),
+    "dawn": dict(light=_light("6a6ea0", 0.55, "ffbd8a", 1.1), top="141c3a", mid="5b4a7a", bot="e8a177", lights=0.5, day=0.24),
+    "night": dict(light=_light("3a4a8c", 0.62, "6f86ff", 0.3), top="04030c", mid="1b0840", bot="7a1d63", lights=1.0, day=0.0),
 }
+
+
+# Mirrors VISTA_MOODS in src/lib/atelier-vista.ts.
+SCENE_MOODS = {
+    "mountains": dict(night=dict(top="03050b", mid="0d1428", bot="2a3348", moon="3a4152")),
+    "desert": dict(night=dict(top="020309", mid="0b0f24", bot="2e2c44", moon="4a4452")),
+    "snowfield": dict(night=dict(top="02040a", mid="0b1428", bot="25334a", moon="3e4658")),
+    "ocean": dict(night=dict(top="020409", mid="0a1226", bot="1e2a44", moon="343c4e")),
+    "sunset": dict(fixed=dict(top="2a1d4a", mid="b04a5a", bot="ffb35c", light="8a5034", day=0.35, lights=0.0)),
+    "aurora": dict(fixed=dict(top="010409", mid="03141e", bot="0c3036", light="34505a", day=0.0, lights=1.0)),
+    "storm": dict(fixed=dict(top="15191f", mid="2a333c", bot="46525c", light="4a525a", day=0.3, lights=1.0)),
+    "space": dict(fixed=dict(top="010108", mid="040514", bot="080818", light="c8c0b8", day=1.0, lights=1.0)),
+}
+
+_SUN_I = {"day": 3.6, "dusk": 1.4, "dawn": 1.1, "night": 0.3}
+
+
+def env_for(scene: str | None, hour: str) -> dict:
+    """The hour as the driver would hand it to a given scene."""
+    H = dict(HOURS[hour])
+    m = SCENE_MOODS.get(scene or "", {})
+    if "fixed" in m:
+        fx = m["fixed"]
+        H.update(top=fx["top"], mid=fx["mid"], bot=fx["bot"], light=_lin(fx["light"]),
+                 day=fx["day"], lights=fx["lights"])
+    elif "night" in m:
+        nk = min(1.0, max(0.0, (1.0 - _SUN_I[hour]) / 0.7))
+        n = m["night"]
+
+        def lerp_hex(a, b):
+            la, lb = _lin(a), _lin(b)
+            return tuple(la[i] * (1 - nk) + lb[i] * nk for i in range(3))
+
+        H["top_lin"], H["mid_lin"], H["bot_lin"] = (lerp_hex(H[k], n[k]) for k in ("top", "mid", "bot"))
+        moon = _lin(n["moon"])
+        H["light"] = tuple(H["light"][i] * (1 - nk) + moon[i] * nk for i in range(3))
+    H.setdefault("top_lin", _lin(H["top"]))
+    H.setdefault("mid_lin", _lin(H["mid"]))
+    H.setdefault("bot_lin", _lin(H["bot"]))
+    H["haze_lin"] = H["bot_lin"]
+    return H
 
 
 def srgb_to_lin(c):
@@ -273,16 +339,16 @@ def lin_to_srgb(c):
     return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - 0.055)
 
 
-def shade(layer_rgba, aux, hour, haze_base, haze_scale, t=0.0):
+def shade(layer_rgba, aux, hour, haze_base, haze_scale, t=0.0, env=None):
     """What atelier-vista's layer shader does, in numpy (linear light)."""
-    H = HOURS[hour]
+    H = env or HOURS[hour]
     alb = srgb_to_lin(layer_rgba[..., :3])
-    light = srgb_to_lin(np.array(mix(H["amb"], H["sun"], H["day"])))
-    c = alb * light
+    c = alb * np.array(H["light"], np.float32)
     hz = np.clip(haze_base + aux[..., 1:2] * haze_scale, 0, 1)
-    c = c * (1 - hz) + srgb_to_lin(np.array(H["haze"])) * hz
+    haze = np.array(H.get("haze_lin") or _lin(H["bot"]), np.float32)
+    c = c * (1 - hz) + haze * hz
     b = aux[..., 2:3]
-    cool, warm, red = srgb_to_lin(np.array([0.66, 0.80, 1.0])), srgb_to_lin(np.array([1.0, 0.70, 0.36])), srgb_to_lin(np.array([1.0, 0.12, 0.08]))
+    cool, warm, red = np.array([0.39, 0.60, 1.0]), np.array([1.0, 0.45, 0.11]), np.array([1.0, 0.013, 0.007])
     lc = np.where(b < 0.5, cool * (1 - b * 2) + warm * (b * 2), warm * (1 - (b - 0.5) * 2) + red * ((b - 0.5) * 2))
     gain = np.where(b > 0.9, 3.6, 1.25)
     c = c + lc * aux[..., 0:1] * gain * H["lights"] * (1 - hz * 0.6)

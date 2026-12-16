@@ -27,7 +27,7 @@ import cairocffi as cairo
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import FAR, MID, NEAR, OUT, Layer, fbm1d, hexrgb, rng  # noqa: E402
+from common import FAR, MID, NEAR, OUT, Layer, fbm1d, hexrgb, rng, sized  # noqa: E402
 
 # Facade palettes, as (front, side) in sRGB. Side faces sit in shade.
 GLASS = [("#5d7088", "#3e4c5e"), ("#6a7f97", "#45556a"), ("#526479", "#36424f"), ("#73879c", "#4b5a6c")]
@@ -296,8 +296,12 @@ def make_tower(r, x0, x1, top, base, ph, g, style=None, crown_kind=None, seed=0,
 
 
 def far_layer(seed=7) -> Layer:
-    """The city to the horizon, in ranks that step back into the haze."""
-    L = Layer(FAR)
+    """The city to the horizon, in ranks that step back into the haze.
+
+    Narrower than the shared far plane: this layer is all haze and
+    pin-prick windows, and at full width it carried twice the bytes of
+    any other far layer for detail nobody can resolve that far out."""
+    L = Layer(sized(FAR, 1536))
     f = L.frame
     r = rng(seed)
     # (base v, roof v low..high, floor px, haze g, density)

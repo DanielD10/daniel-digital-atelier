@@ -11,6 +11,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 
 import { buildRoom, buildEnvScene, disposeEnvScene, type Built } from "@/lib/atelier-build";
+import { VISTA_MOODS } from "@/lib/atelier-vista";
 import type { LifeCtx } from "@/lib/atelier-life";
 import { moodNow, PHASE_ORDER, SEASON_ORDER, type Phase, type Season } from "@/lib/atelier-time";
 import { decorFor, DECOR_ORDER, decorLabel, type Decor } from "@/lib/atelier-decor";
@@ -963,6 +964,7 @@ export default function AtelierRoom3D() {
       time: 0,
     };
     const lightTmp = new THREE.Color();
+    const moodTmp = new THREE.Color();
     const sunPos = new THREE.Vector3();
     const cityCol = new THREE.Color();
     const fogCol = new THREE.Color();
@@ -1209,10 +1211,31 @@ export default function AtelierRoom3D() {
         vistaEnv.top.copy(vu.uTop.value as THREE.Color);
         vistaEnv.mid.copy(vu.uMid.value as THREE.Color);
         vistaEnv.bot.copy(vu.uBot.value as THREE.Color);
-        vistaEnv.haze.copy(vistaEnv.bot);
         vistaEnv.day = Math.min(1, Math.max(0, (cur.sunI - 0.3) / 3.3));
         vistaEnv.stars = starAmt;
         vistaEnv.lights = cur.city;
+        const vm = VISTA_MOODS[s.view];
+        if (vm?.fixed) {
+          const fx = vm.fixed;
+          vistaEnv.top.setHex(fx.top);
+          vistaEnv.mid.setHex(fx.mid);
+          vistaEnv.bot.setHex(fx.bot);
+          vistaEnv.light.setHex(fx.light);
+          vistaEnv.day = fx.day;
+          vistaEnv.stars = fx.stars;
+          vistaEnv.lights = fx.lights;
+        } else if (vm?.night) {
+          /* The scene's own night takes over as the sun goes: all of
+             it at night, none of it by the time the sun is up. */
+          const nk = Math.min(1, Math.max(0, (1.0 - cur.sunI) / 0.7));
+          vistaEnv.top.lerp(moodTmp.setHex(vm.night.top), nk);
+          vistaEnv.mid.lerp(moodTmp.setHex(vm.night.mid), nk);
+          vistaEnv.bot.lerp(moodTmp.setHex(vm.night.bot), nk);
+          // Its own moonlight too, in place of the room's night light,
+          // which is a strong blue meant for a purple city.
+          vistaEnv.light.lerp(moodTmp.setHex(vm.night.moon), nk);
+        }
+        vistaEnv.haze.copy(vistaEnv.bot);
         vistaEnv.time = reduced ? 0 : t;
         built.vistas.env(vistaEnv);
       }
