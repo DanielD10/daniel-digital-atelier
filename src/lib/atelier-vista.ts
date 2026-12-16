@@ -97,6 +97,12 @@ export type VistaSpec = {
    * live one — the layers are cut out against it.
    */
   sky?: number;
+  /**
+   * Where the sky meets the land on the sky plane, in plane v. A sea
+   * scene raises it: the desk and monitor hide the bottom sixth of the
+   * window from the desk, and at the shared height the sea was a strip.
+   */
+  horizon?: number;
 };
 
 /**
@@ -582,7 +588,7 @@ export function buildVistas(specs: VistaSpec[], low = false): VistaSet {
           SCENE: spec.scene,
           // Where the horizon falls on this plane, and how much sky is
           // above it, from the same grid renders as the layer rects.
-          HORIZON: "0.235",
+          HORIZON: (spec.horizon ?? 0.235).toFixed(4),
           SPAN: "0.17",
         },
         vertexShader: LAYER_VERT,
@@ -846,11 +852,17 @@ const FAR: Pick<VistaLayer, "depth" | "rect"> = { depth: 8.0, rect: [0.26, 0.09,
 const SKY_DEPTH = 16;
 
 /** A baked scene's three layers, by folder, with their haze. */
-function baked(scene: number, dir: string, haze: { far: [number, number]; mid: [number, number]; near: [number, number] }): VistaSpec {
+function baked(
+  scene: number,
+  dir: string,
+  haze: { far: [number, number]; mid: [number, number]; near: [number, number] },
+  horizon?: number,
+): VistaSpec {
   const at = (name: string) => ({ src: `/images/vista/${dir}/${name}.webp`, aux: `/images/vista/${dir}/${name}.aux.webp` });
   return {
     scene,
     sky: SKY_DEPTH,
+    horizon,
     layers: [
       { ...FAR, ...at("far"), haze: haze.far },
       { ...MID, ...at("mid"), haze: haze.mid },
@@ -881,11 +893,11 @@ export type VistaMood = {
    bake preview uses to show each scene as the room will light it. */
 export const VISTA_MOODS: Record<number, VistaMood> = {
   1: { fixed: { top: 0x010108, mid: 0x040514, bot: 0x080818, light: 0xc8c0b8, day: 1, stars: 1, lights: 1 } },
-  2: { night: { top: 0x03050b, mid: 0x0d1428, bot: 0x2a3348, moon: 0x3a4152 } },
-  3: { night: { top: 0x020409, mid: 0x0a1226, bot: 0x1e2a44, moon: 0x343c4e } },
-  5: { night: { top: 0x020309, mid: 0x0b0f24, bot: 0x2e2c44, moon: 0x4a4452 } },
+  2: { night: { top: 0x03050b, mid: 0x0d1428, bot: 0x2a3348, moon: 0x465064 } },
+  3: { night: { top: 0x020409, mid: 0x0a1226, bot: 0x1e2a44, moon: 0x3e475c } },
+  5: { night: { top: 0x020309, mid: 0x0b0f24, bot: 0x2e2c44, moon: 0x5a5464 } },
   6: { fixed: { top: 0x010409, mid: 0x03141e, bot: 0x0c3036, light: 0x34505a, day: 0, stars: 1, lights: 1 } },
-  7: { night: { top: 0x02040a, mid: 0x0b1428, bot: 0x25334a, moon: 0x3e4658 } },
+  7: { night: { top: 0x02040a, mid: 0x0b1428, bot: 0x25334a, moon: 0x4a546a } },
   8: { fixed: { top: 0x2a1d4a, mid: 0xb04a5a, bot: 0xffb35c, light: 0x8a5034, day: 0.35, stars: 0, lights: 0 } },
   9: { fixed: { top: 0x15191f, mid: 0x2a333c, bot: 0x46525c, light: 0x4a525a, day: 0.3, stars: 0, lights: 1 } },
 };
@@ -894,12 +906,12 @@ export const VISTA_SPECS: VistaSpec[] = [
   baked(0, "city", { far: [0.32, 0.55], mid: [0.12, 0.45], near: [0.02, 0] }),
   baked(1, "space", { far: [0, 0], mid: [0, 0], near: [0, 0] }),
   baked(2, "mountains", { far: [0.06, 0.34], mid: [0.06, 0.3], near: [0, 0] }),
-  baked(3, "ocean", { far: [0.25, 0.4], mid: [0.05, 0.2], near: [0, 0] }),
+  baked(3, "ocean", { far: [0.25, 0.4], mid: [0.05, 0.2], near: [0, 0] }, 0.255),
   baked(5, "desert", { far: [0.1, 0.3], mid: [0.04, 0.22], near: [0, 0] }),
   baked(6, "aurora", { far: [0.1, 0.35], mid: [0.04, 0.25], near: [0, 0] }),
   baked(7, "snowfield", { far: [0.12, 0.35], mid: [0.05, 0.2], near: [0, 0] }),
   baked(8, "sunset", { far: [0.18, 0.5], mid: [0.06, 0.3], near: [0, 0] }),
-  baked(9, "storm", { far: [0.3, 0.4], mid: [0.08, 0.2], near: [0, 0] }),
+  baked(9, "storm", { far: [0.3, 0.4], mid: [0.08, 0.2], near: [0, 0] }, 0.255),
   {
     scene: 4, // Forest
     layers: [

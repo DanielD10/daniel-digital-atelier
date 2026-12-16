@@ -290,10 +290,10 @@ HOURS = {
 
 # Mirrors VISTA_MOODS in src/lib/atelier-vista.ts.
 SCENE_MOODS = {
-    "mountains": dict(night=dict(top="03050b", mid="0d1428", bot="2a3348", moon="3a4152")),
-    "desert": dict(night=dict(top="020309", mid="0b0f24", bot="2e2c44", moon="4a4452")),
-    "snowfield": dict(night=dict(top="02040a", mid="0b1428", bot="25334a", moon="3e4658")),
-    "ocean": dict(night=dict(top="020409", mid="0a1226", bot="1e2a44", moon="343c4e")),
+    "mountains": dict(night=dict(top="03050b", mid="0d1428", bot="2a3348", moon="465064")),
+    "desert": dict(night=dict(top="020309", mid="0b0f24", bot="2e2c44", moon="5a5464")),
+    "snowfield": dict(night=dict(top="02040a", mid="0b1428", bot="25334a", moon="4a546a")),
+    "ocean": dict(night=dict(top="020409", mid="0a1226", bot="1e2a44", moon="3e475c")),
     "sunset": dict(fixed=dict(top="2a1d4a", mid="b04a5a", bot="ffb35c", light="8a5034", day=0.35, lights=0.0)),
     "aurora": dict(fixed=dict(top="010409", mid="03141e", bot="0c3036", light="34505a", day=0.0, lights=1.0)),
     "storm": dict(fixed=dict(top="15191f", mid="2a333c", bot="46525c", light="4a525a", day=0.3, lights=1.0)),

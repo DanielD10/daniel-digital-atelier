@@ -98,6 +98,7 @@ def gpu_skies(scene: str, hours, shots, W=1200, H=450, time=37.0):
             u0, u1, v0, v1 = visible(shot, 16.0)
             out = tempfile.mktemp(suffix=".f32")
             jobs.append(dict(scene=SCENE_INDEX[scene], W=W, H=H, time=time, out=out,
+                             horizon={"ocean": 0.255, "storm": 0.255}.get(scene, 0.235),
                              top=list(env["top_lin"]), mid=list(env["mid_lin"]), bot=list(env["bot_lin"]),
                              stars={"night": 1.0, "dusk": 0.45, "dawn": 0.3, "day": 0.0}[hour] if "fixed" not in _mood(scene) else _fixed_stars(scene),
                              day=env.get("day", 0.0), range=[u0, v0, u1, v1]))

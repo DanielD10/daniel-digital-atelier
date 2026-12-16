@@ -261,7 +261,7 @@ def desert():
     near = NLayer(NEAR)
     n = near.frame
     # Two dune crests, the nearer one lower, each lit on its windward side.
-    for base_v, amp_v, seed, d in ((0.270, 0.016, 71, 0.08), (0.248, 0.022, 72, 0.0)):
+    for base_v, amp_v, seed, d in ((0.244, 0.012, 71, 0.08), (0.226, 0.016, 72, 0.0)):
         y0 = n.y(base_v)
         amp = n.y(base_v) - n.y(base_v + amp_v)
         raw = fbm1d(n.w, 3, 3, seed)
@@ -272,7 +272,7 @@ def desert():
         near.over(cov, dune_face(near, crest, seed, hexrgb("#e0a46a"), hexrgb("#8e5a3a")), depth=d)
     rr = rng(73)
     cact = cairo_cover(near, lambda c: [(saguaro(c, n.x(u), n.y(bv), n.y(bv) - n.y(tv), rr), c.fill())
-                                         for u, bv, tv in ((0.615, 0.252, 0.41), (0.655, 0.246, 0.34), (0.30, 0.258, 0.34))])
+                                         for u, bv, tv in ((0.62, 0.232, 0.33), (0.655, 0.228, 0.29), (0.33, 0.238, 0.29))])
     near.over(cact, np.array(hexrgb("#3b4a2c")), depth=0.0)
     finish("desert", [(far, 0.10, 0.30), (mid, 0.04, 0.22), (near, 0.0, 0.0)])
 
@@ -584,12 +584,26 @@ def ocean():
     the headland, the cliffs and a boat."""
     far = NLayer(FAR)
     f = far.frame
-    head = ridgeline(f.w, f.y(0.2455), f.y(0.2455) - f.y(0.256), 2, 111, sharp=0.2, octaves=3)
-    mask = (np.clip((far.X - f.x(0.55)) / 40, 0, 1) * np.clip((f.x(0.74) - far.X) / 40, 0, 1))[0]
-    head = head * mask + f.y(0.2452) * (1 - mask)
+    # The sea's horizon, as seen on this plane from the desk.
+    wl_far = 0.271
+    head = ridgeline(f.w, f.y(wl_far + 0.002), f.y(wl_far + 0.002) - f.y(wl_far + 0.014), 2, 111, sharp=0.2, octaves=3)
+    mask = (np.clip((far.X - f.x(0.55)) / 40, 0, 1) * np.clip((f.x(0.72) - far.X) / 40, 0, 1))[0]
+    head = head * mask + f.y(wl_far) * (1 - mask)
     hcov, _ = coverage_below(far, head)
-    hcov = hcov * (far.Y < f.y(0.2445)) * (mask[None, :] > 0.02)
+    hcov = hcov * (far.Y < f.y(wl_far - 0.0008)) * (mask[None, :] > 0.02)
     far.over(hcov, np.array(hexrgb("#55615a")), depth=0.8)
+    # A sloop, far enough out to stay on the water as the camera moves:
+    # on the far plane it sits within a few centimetres of the sky's own
+    # horizon, where on the mid plane it floated off it.
+    bx, wl = f.x(0.45), f.y(wl_far - 0.0006)
+    s_ = 0.55
+    far.over(cairo_cover(far, lambda c: (c.move_to(bx - 20 * s_, wl - 5 * s_), c.line_to(bx + 22 * s_, wl - 5 * s_), c.line_to(bx + 16 * s_, wl), c.line_to(bx - 15 * s_, wl), c.close_path(), c.fill())),
+             np.array(hexrgb("#2c3138")), depth=0.2)
+    far.over(cairo_cover(far, lambda c: (c.move_to(bx + 1 * s_, wl - 7 * s_), c.line_to(bx + 1 * s_, wl - 52 * s_), c.line_to(bx + 21 * s_, wl - 8 * s_), c.close_path(), c.fill())),
+             np.array(hexrgb("#efeae0")), depth=0.2)
+    far.over(cairo_cover(far, lambda c: (c.move_to(bx - 2 * s_, wl - 8 * s_), c.line_to(bx - 2 * s_, wl - 44 * s_), c.line_to(bx - 17 * s_, wl - 8 * s_), c.close_path(), c.fill())),
+             np.array(hexrgb("#e4ded2")), depth=0.2)
+    far.glow(cairo_cover(far, lambda c: (c.arc(bx + 1 * s_, wl - 53 * s_, 1.4, 0, 2 * math.pi), c.fill())), 0.9, 0.47)
 
     mid = NLayer(MID)
     m = mid.frame
@@ -597,32 +611,23 @@ def ocean():
     cl = np.full(m.w, 1e6, np.float32)
     xs = np.arange(m.w)
     edge = m.x(0.37)
-    top = m.y(0.305)
-    prof = top + (np.clip((xs - m.x(0.24)) / (edge - m.x(0.24)), 0, 1) ** 2.2) * (m.y(0.2445) - top)
+    wl_mid = 0.292
+    top = m.y(0.345)
+    prof = top + (np.clip((xs - m.x(0.24)) / (edge - m.x(0.24)), 0, 1) ** 2.2) * (m.y(wl_mid) - top)
     prof += fbm1d(m.w, 18, 4, 112) * 10
     # Coverage from the profile, cut at the cliff's edge with a soft
     # mask — a "no cliff here" sentinel in the line itself makes the
     # slope explode at the jump and leaves a hairline down the image.
     ccov, d = coverage_below(mid, prof)
-    ccov *= (mid.Y < m.y(0.244)) * np.clip((edge - mid.X) / 3, 0, 1)
+    ccov *= (mid.Y < m.y(wl_mid - 0.001)) * np.clip((edge - mid.X) / 3, 0, 1)
     rock = mountain_face(mid, np.where(xs < edge, prof, prof.min()), mid.h, 113, rock=hexrgb("#8a7f70"), rock_dark=hexrgb("#3e3a36"),
-                         snow=hexrgb("#7c8a5a"), snow_line=0.75, amp=float(m.y(0.2445) - top))
+                         snow=hexrgb("#7c8a5a"), snow_line=0.75, amp=float(m.y(wl_mid) - top))
     mid.over(ccov, rock, depth=0.1)
-    # A sloop on the water.
-    bx, wl = m.x(0.455), m.y(0.2442)
-    mid.over(cairo_cover(mid, lambda c: (c.move_to(bx - 20, wl - 5), c.line_to(bx + 22, wl - 5), c.line_to(bx + 16, wl), c.line_to(bx - 15, wl), c.close_path(), c.fill())),
-             np.array(hexrgb("#2c3138")), depth=0.3)
-    mid.over(cairo_cover(mid, lambda c: (c.move_to(bx + 1, wl - 7), c.line_to(bx + 1, wl - 52), c.line_to(bx + 21, wl - 8), c.close_path(), c.fill())),
-             np.array(hexrgb("#efeae0")), depth=0.3)
-    mid.over(cairo_cover(mid, lambda c: (c.move_to(bx - 2, wl - 8), c.line_to(bx - 2, wl - 44), c.line_to(bx - 17, wl - 8), c.close_path(), c.fill())),
-             np.array(hexrgb("#e4ded2")), depth=0.3)
-    mid.glow(cairo_cover(mid, lambda c: (c.arc(bx + 1, wl - 53, 1.6, 0, 2 * math.pi), c.fill())), 0.9, 0.47)
-
     near = NLayer(NEAR)
     n = near.frame
     # Dunes and marram grass at the corners, open in the middle so the
     # sea shows.
-    ground = n.y(0.226) - 70 * (np.abs(np.linspace(-1, 1, n.w)) ** 2.4) + fbm1d(n.w, 5, 3, 114) * 8
+    ground = n.y(0.212) - 150 * (np.abs(np.linspace(-1, 1, n.w)) ** 2.6) + fbm1d(n.w, 5, 3, 114) * 8
     gcov, _ = coverage_below(near, ground)
     near.over(gcov, np.array(hexrgb("#c9b48e")) * (0.85 + 0.15 * fbm2d(near.h, near.w, 50, 3, 115)[..., None]), depth=0.0)
     r = rng(116)
@@ -653,17 +658,18 @@ def storm():
     """A lighthouse off a black coast, the weather doing the rest."""
     far = NLayer(FAR)
     f = far.frame
-    head = ridgeline(f.w, f.y(0.2455), f.y(0.2455) - f.y(0.262), 3, 121, sharp=0.4, octaves=4)
+    wl_far = 0.271
+    head = ridgeline(f.w, f.y(wl_far + 0.001), f.y(wl_far + 0.001) - f.y(wl_far + 0.018), 3, 121, sharp=0.4, octaves=4)
     mask = np.clip((f.x(0.42) - far.X) / 60, 0, 1)[0]
-    head = head * mask + f.y(0.2452) * (1 - mask)
+    head = head * mask + f.y(wl_far) * (1 - mask)
     hcov, _ = coverage_below(far, head)
-    hcov = hcov * (far.Y < f.y(0.2445)) * (mask[None, :] > 0.02)
+    hcov = hcov * (far.Y < f.y(wl_far - 0.0008)) * (mask[None, :] > 0.02)
     far.over(hcov, np.array(hexrgb("#2c3236")), depth=0.6)
 
     mid = NLayer(MID)
     m = mid.frame
     # The islet: a low black rock, the tower on it.
-    ix, wl = m.x(0.47), m.y(0.2442)
+    ix, wl = m.x(0.47), m.y(0.2915)
     isl = cairo_cover(mid, lambda c: (c.move_to(ix - 70, wl + 2), c.curve_to(ix - 50, wl - 22, ix - 20, wl - 30, ix, wl - 30),
                                       c.curve_to(ix + 26, wl - 30, ix + 48, wl - 16, ix + 66, wl + 2), c.close_path(), c.fill()))
     mid.over(isl, np.array(hexrgb("#262a2e")), depth=0.15)
@@ -682,12 +688,12 @@ def storm():
 
     near = NLayer(NEAR)
     n = near.frame
-    rocks = n.y(0.236) - np.clip((n.x(0.36) - np.arange(n.w)) / (n.x(0.36) - n.x(0.2)), 0, 1) ** 1.5 * (n.y(0.236) - n.y(0.31))
+    rocks = n.y(0.226) - np.clip((n.x(0.36) - np.arange(n.w)) / (n.x(0.36) - n.x(0.2)), 0, 1) ** 1.5 * (n.y(0.226) - n.y(0.31))
     rocks += fbm1d(n.w, 14, 4, 122) * 14
     rcov = coverage_below(near, rocks)[0] * np.clip((n.x(0.38) - near.X) / 3, 0, 1)
     near.over(rcov,
               mountain_face(near, rocks, near.h, 123, rock=hexrgb("#4a4e52"),
-                            rock_dark=hexrgb("#1c1e22"), snow=hexrgb("#6a7078"), snow_line=0.9, amp=float(n.y(0.236) - n.y(0.31))), depth=0.0)
+                            rock_dark=hexrgb("#1c1e22"), snow=hexrgb("#6a7078"), snow_line=0.9, amp=float(n.y(0.226) - n.y(0.31))), depth=0.0)
     finish("storm", [(far, 0.3, 0.4), (mid, 0.08, 0.2), (near, 0.0, 0.0)])
 
 
