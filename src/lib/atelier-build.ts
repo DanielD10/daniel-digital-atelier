@@ -3,9 +3,9 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { buildGamingChair } from "./atelier-chair";
 import { buildVistas, VISTA_SPECS, type VistaSet } from "./atelier-vista";
+import { buildBlackCat } from "./atelier-cat";
 import {
   buildCat,
-  buildWalkingCat,
   buildClock,
   buildDecor,
   buildMotes,
@@ -3369,7 +3369,7 @@ export function buildRoom(): Built {
    * scratchpad/pathcheck.mjs sweeps a route against every piece
    * of furniture in here; re-run it if anything on the floor
    * moves. */
-  const walker = buildWalkingCat(
+  const walker = buildBlackCat(
     [
       new THREE.Vector3(-0.3, 0, 0.95),
       new THREE.Vector3(-1.65, 0, 0.6),
@@ -3379,6 +3379,7 @@ export function buildRoom(): Built {
       new THREE.Vector3(-0.95, 0, -0.52),
     ],
     keep,
+    { low: lowPower() },
   );
   root.add(walker.group);
   life.push(walker);

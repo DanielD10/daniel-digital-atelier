@@ -185,6 +185,12 @@ type Shot = {
    * camera eases between them.
    */
   restFit?: number;
+  /**
+   * A shot that keeps a living thing in frame. Its aim and
+   * position are then offsets from wherever that thing is, so the
+   * camera holds the same angle on it as it moves round the room.
+   */
+  follow?: string;
 };
 
 /**
@@ -332,6 +338,20 @@ const SHOTS: Shot[] = [
     aim: [-1.05, 1.12, -2.42],
     fit: 0.42,
     narrowFit: 0.33,
+  },
+  /* The black cat, wherever he has got to. From the front of the
+     room and above, so the angle holds whichever way he is
+     walking: his whole round is open floor between him and the
+     camera, checked against the furniture along the route. The
+     same radius as the sill, so the two cats are seen at the same
+     size. */
+  {
+    name: "The cat",
+    follow: "cat2",
+    aim: [0, 0.15, 0],
+    pos: [0.5, 0.82, 0.8],
+    fit: 0.42,
+    narrowFit: 0.34,
   },
 ];
 
@@ -918,6 +938,7 @@ export default function AtelierRoom3D() {
     const camAim = IDLE_AIM.clone();
     const wantPos = new THREE.Vector3();
     const wantAim = new THREE.Vector3();
+    const followAt = new THREE.Vector3();
 
     /* ── Loop ──────────────────────────────────────────── */
     // Timer replaces the deprecated Clock: update() once per frame, then read.
@@ -925,6 +946,27 @@ export default function AtelierRoom3D() {
     let t = 0;
     let frame = 0;
     let disposed = false;
+
+    /* Late arrivals. The black cat's body is a file fetched after
+       the room is up, so his shaders would otherwise all link on
+       the first frame he is drawn. Compile them against the room's
+       own lights first — into the composer's buffer, because the
+       scene draws through it and that changes the program a
+       material gets — and only then let him in. */
+    for (const l of built.life) {
+      l.arrive
+        ?.then((part) => {
+          if (disposed) return;
+          const was = renderer.getRenderTarget();
+          renderer.setRenderTarget(composer.readBuffer);
+          const ready = renderer.compileAsync(part, camera, scene);
+          renderer.setRenderTarget(was);
+          return ready.catch(() => undefined).then(() => {
+            if (!disposed) part.visible = true;
+          });
+        })
+        .catch(() => undefined);
+    }
 
     // Eased, so changing the hour is a sunset rather than a cut.
     const cur = {
@@ -1446,6 +1488,12 @@ export default function AtelierRoom3D() {
         const pos = useNarrow ? sh.narrowPos! : sh.pos;
         wantAim.set(aim[0], aim[1], aim[2]);
         wantPos.set(pos[0], pos[1], pos[2]);
+        const subject = sh.follow ? built.life.find((l) => l.name === sh.follow) : undefined;
+        if (subject) {
+          subject.group.getWorldPosition(followAt);
+          wantAim.add(followAt);
+          wantPos.add(followAt);
+        }
 
         /* Fit, rather than place.
          *
