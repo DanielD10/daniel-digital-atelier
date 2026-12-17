@@ -1165,8 +1165,10 @@ export function buildBlackCat(
         ? lerp(-0.92 - wideOpen, 0.12, shut)
         : lerp(0.72 + wideOpen, -0.1, shut);
       // A shut eye settles back into its socket rather than bulging.
-      b.lids[i].scale.x = 1 - shut * 0.32;
+      b.lids[i].scale.x = 1 - shut * 0.3;
     }
+    // The eye goes back with its lids, or it shows through them.
+    for (const e of b.eyes) e.scale.x = 1 - shut * 0.3;
     const eyeR = b.site.get("eyeL")!.r;
     const wide = 0.16 + focus * 0.3;
     for (const p of b.pupils) p.scale.set(eyeR * 0.12, eyeR * 0.82, eyeR * wide);
