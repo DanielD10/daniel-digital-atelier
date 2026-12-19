@@ -163,6 +163,15 @@ describe("leads and alerts", () => {
     expect(ping.result).toMatchObject({ sent_to: "Ray", replies_within: "30 minutes" });
     expect(ping.desk.alerts).toHaveLength(1);
   });
+
+  it("tells the customer when the owner will actually get back", () => {
+    const ask = (clock: Clock) =>
+      runTool(empty("roofing"), "notify_owner", { urgency: "normal", reason: "Billing question", summary: "Asked about an invoice." }, clock).result.replies_within;
+    expect(ask(THU)).toBe("today");
+    expect(ask({ date: THU.date, minutes: 21 * 60 })).toBe("tomorrow morning");
+    expect(ask({ date: "2026-12-19", minutes: 14 * 60 })).toBe("Monday morning");
+    expect(ask({ date: THU.date, minutes: 6 * 60 })).toBe("this morning");
+  });
 });
 
 describe("scenes", () => {

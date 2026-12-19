@@ -573,11 +573,18 @@ function Book({ desk, clock }: { desk: Desk; clock: Clock }) {
 function Queue({ desk, clock }: { desk: Desk; clock: Clock }) {
   const open = desk.orders.filter((o) => o.status === "queued").sort((p, q) => (p.ready < q.ready ? -1 : 1));
   const done = desk.orders.filter((o) => o.status === "picked up").sort((p, q) => (p.ready < q.ready ? 1 : -1));
-  const spot = weekday(clock.date) === 0 || weekday(clock.date) === 6 ? "Pearl farmers market" : "Hemisfair, by the splash pad";
+  /* Where the truck will be for the next order out the window, which
+     after hours is tomorrow's spot, not today's. */
+  const b = BUSINESSES.coffee;
+  const serving = open[0] ? parseStamp(open[0].ready)!.date : isOpen(b, clock) ? clock.date : (nextOpening(b, clock)?.date ?? nextOpenDay(b, clock));
+  const spot = weekday(serving) === 0 || weekday(serving) === 6 ? "Pearl farmers market" : "Hemisfair, by the splash pad";
   const sales = done.reduce((t, o) => t + o.total, 0);
   return (
     <div className="aide-book">
-      <p className="aide-sub">The window · {spot}</p>
+      <p className="aide-sub">
+        The window · {spot}
+        {serving !== clock.date ? ` · ${dayLabel(serving, clock.date)}` : ""}
+      </p>
       <ol className="aide-queue">
         {open.length === 0 && <li className="aide-row-empty">No orders waiting.</li>}
         {open.map((o) => (

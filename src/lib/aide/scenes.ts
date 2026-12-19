@@ -239,8 +239,13 @@ export const SCENES: Scene[] = [
           reason: "Unhappy customer",
           summary: "Customer says their cut last week wasn't right and it hasn't been fixed. Wants it made right.",
         }),
+        save: "told",
       },
-      { who: "aide", text: () => "I'm sorry about that. I've passed it straight to Marco, and he'll text you today to make it right." },
+      {
+        who: "aide",
+        text: (c) =>
+          `I'm sorry about that. I've passed it straight to Marco, and he'll text you ${c.r.told?.replies_within ?? "soon"} to make it right.`,
+      },
     ],
   },
 ];

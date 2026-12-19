@@ -4,7 +4,7 @@
  * Invented, and labelled as invented on the page, but built the way
  * the real ones are: a barbershop that lives by its calendar, a coffee
  * truck that lives by its queue, and a roofer that lives by its leads.
- * They are the three shapes of small business StatXD builds for, and
+ * They are three common shapes of small business, and
  * between them they cover the jobs a front desk actually does —
  * booking, taking an order, and qualifying work worth a visit.
  *
@@ -85,7 +85,7 @@ export const BUSINESSES: Record<BizId, Business> = {
       "More than 10 minutes late may mean moving to the next open time.",
       "Walk-ins are welcome when a chair is free; appointments go first.",
     ],
-    closedNote: "Closed today",
+    closedNote: "Shop closed",
   },
 
   coffee: {

@@ -77,8 +77,8 @@ export default function AidePage() {
             <h3>Cheap enough to leave on</h3>
             <p>
               It runs on Claude Haiku at low effort, and the part of the prompt that never changes is cached. By the
-              token math, a thousand texts comes to about a dollar. Spend is capped per visitor and by a hard monthly
-              limit on the key.
+              token math, a thousand texts comes to about a dollar. Each visitor gets a daily allowance, and the key
+              has a hard monthly limit.
             </p>
           </div>
         </section>

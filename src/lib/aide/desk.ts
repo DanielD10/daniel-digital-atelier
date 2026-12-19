@@ -1,5 +1,5 @@
 import { BUSINESSES, cents, money, type BizId, type Business, type MenuItem, type Service } from "./businesses";
-import { addDays, fmtDate, fmtTime, fmtWhen, parseHHMM, parseStamp, stamp, weekday, type Clock } from "./time";
+import { addDays, fmtDate, fmtDay, fmtTime, fmtWhen, parseHHMM, parseStamp, stamp, weekday, type Clock } from "./time";
 
 /**
  * The front desk's world: one business's calendar, order queue,
@@ -916,10 +916,16 @@ export function runTool(desk0: Desk, name: string, input: unknown, clock: Clock)
       const urgency = a.urgency === "urgent" ? "urgent" : "normal";
       const alert: Alert = { id: nextId(desk, "A"), urgency, reason, summary, at: stamp(clock.date, clock.minutes) };
       desk.alerts.push(alert);
+      // An owner answers an emergency whenever it lands; anything else
+      // waits for the shop to open, and the customer should hear when.
+      const next = isOpen(b, clock) ? null : nextOpening(b, clock);
+      const later = !next
+        ? "today"
+        : `${fmtDay(next.date, clock.date)}${next.minutes < 12 * 60 ? " morning" : ""}`.replace("today morning", "this morning");
       return {
         desk,
         ok: true,
-        result: { ok: true, sent_to: b.owner, replies_within: urgency === "urgent" ? "30 minutes" : "today" },
+        result: { ok: true, sent_to: b.owner, replies_within: urgency === "urgent" ? "30 minutes" : later },
         summary: `notify_owner ${urgency}: ${reason} → texted ${b.owner}`,
       };
     }

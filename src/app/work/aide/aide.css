@@ -479,6 +479,7 @@
 .aide-board-time .is-closed { color: var(--aide-warn); }
 
 .aide-kpi {
+  margin-left: auto; /* stays right when the head wraps */
   text-align: right;
   padding: 10px 14px;
   border: 1px solid var(--aide-signal-line);
@@ -784,7 +785,7 @@
   .aide-phone { height: min(560px, 74svh); border-radius: 26px; margin: 6px; }
   .aide-scenes { padding: 0; }
   .aide-board { padding: 16px; min-height: 0; }
-  .aide-kpi { text-align: left; min-width: 0; }
+  .aide-kpi { margin-left: 0; text-align: left; min-width: 0; }
   .aide-board-head { flex-direction: column; }
   .aide-trace li { grid-template-columns: 1fr; gap: 0; }
   .aide-visits .aide-row { grid-template-columns: 96px minmax(0, 1fr) auto; }

@@ -614,7 +614,7 @@ body[data-racing] .mast {
   /* The stage itself, mid-scene: the customer's texts and the owner's
      board they land on. Night blue to match the case page. */
   background:
-    url("/images/projects/aide-art.webp") 62% 38% / cover no-repeat,
+    url("/images/projects/aide-art.webp") 50% 12% / cover no-repeat,
     radial-gradient(60% 50% at 70% 36%, rgba(114, 187, 255, 0.2), transparent 70%),
     linear-gradient(150deg, #0e1a2a 0%, #070d16 56%, #04070c 100%);
 }
@@ -795,6 +795,10 @@ body[data-racing] .mast {
 .case-panel { --scrim: 5, 4, 4; }
 .case-panel.nexus { --scrim: 3, 16, 11; } /* --nex-void, the case study's own ground */
 .case-panel.aide { --scrim: 4, 7, 12; } /* --aide-void */
+/* A portrait crop of a square shot: keep the phone, which is the story. */
+@media (max-width: 760px) {
+  .art-aide { background-position: 4% 0%, center, center; }
+}
 
 /*
   The small caps go with it. The warm grey these inherit is the site's
