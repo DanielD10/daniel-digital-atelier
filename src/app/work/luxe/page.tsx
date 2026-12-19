@@ -231,7 +231,7 @@ export default function LuxeCase() {
           <span className="nxx-title">
             All projects <span aria-hidden="true">&#8594;</span>
           </span>
-          <span className="nxx-line">NEXUS, NERTIA and ALTURA.</span>
+          <span className="nxx-line">NEXUS, NERTIA and AIDE.</span>
         </Link>
       </main>
     </>
