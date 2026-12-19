@@ -11,6 +11,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 
 import { buildRoom, buildEnvScene, disposeEnvScene, type Built } from "@/lib/atelier-build";
+import { VISTA_MOODS } from "@/lib/atelier-vista";
 import type { LifeCtx } from "@/lib/atelier-life";
 import { moodNow, PHASE_ORDER, SEASON_ORDER, type Phase, type Season } from "@/lib/atelier-time";
 import { decorFor, DECOR_ORDER, decorLabel, type Decor } from "@/lib/atelier-decor";
@@ -184,6 +185,12 @@ type Shot = {
    * camera eases between them.
    */
   restFit?: number;
+  /**
+   * A shot that keeps a living thing in frame. Its aim and
+   * position are then offsets from wherever that thing is, so the
+   * camera holds the same angle on it as it moves round the room.
+   */
+  follow?: string;
 };
 
 /**
@@ -331,6 +338,20 @@ const SHOTS: Shot[] = [
     aim: [-1.05, 1.12, -2.42],
     fit: 0.42,
     narrowFit: 0.33,
+  },
+  /* The black cat, wherever he has got to. From the front of the
+     room and above, so the angle holds whichever way he is
+     walking: his whole round is open floor between him and the
+     camera, checked against the furniture along the route. The
+     same radius as the sill, so the two cats are seen at the same
+     size. */
+  {
+    name: "The cat",
+    follow: "cat2",
+    aim: [0, 0.15, 0],
+    pos: [0.5, 0.82, 0.8],
+    fit: 0.42,
+    narrowFit: 0.34,
   },
 ];
 
@@ -917,6 +938,7 @@ export default function AtelierRoom3D() {
     const camAim = IDLE_AIM.clone();
     const wantPos = new THREE.Vector3();
     const wantAim = new THREE.Vector3();
+    const followAt = new THREE.Vector3();
 
     /* ── Loop ──────────────────────────────────────────── */
     // Timer replaces the deprecated Clock: update() once per frame, then read.
@@ -924,6 +946,27 @@ export default function AtelierRoom3D() {
     let t = 0;
     let frame = 0;
     let disposed = false;
+
+    /* Late arrivals. The black cat's body is a file fetched after
+       the room is up, so his shaders would otherwise all link on
+       the first frame he is drawn. Compile them against the room's
+       own lights first — into the composer's buffer, because the
+       scene draws through it and that changes the program a
+       material gets — and only then let him in. */
+    for (const l of built.life) {
+      l.arrive
+        ?.then((part) => {
+          if (disposed) return;
+          const was = renderer.getRenderTarget();
+          renderer.setRenderTarget(composer.readBuffer);
+          const ready = renderer.compileAsync(part, camera, scene);
+          renderer.setRenderTarget(was);
+          return ready.catch(() => undefined).then(() => {
+            if (!disposed) part.visible = true;
+          });
+        })
+        .catch(() => undefined);
+    }
 
     // Eased, so changing the hour is a sunset rather than a cut.
     const cur = {
@@ -949,6 +992,21 @@ export default function AtelierRoom3D() {
     const skyBot = new THREE.Color();
     const vistaTint = new THREE.Color();
     const WHITE = new THREE.Color(0xffffff);
+    /* The hour, as the baked window scenes take it. Allocated once:
+       this is set every frame. */
+    const vistaEnv = {
+      light: new THREE.Color(),
+      haze: new THREE.Color(),
+      top: new THREE.Color(),
+      mid: new THREE.Color(),
+      bot: new THREE.Color(),
+      day: 0,
+      stars: 1,
+      lights: 1,
+      time: 0,
+    };
+    const lightTmp = new THREE.Color();
+    const moodTmp = new THREE.Color();
     const sunPos = new THREE.Vector3();
     const cityCol = new THREE.Color();
     const fogCol = new THREE.Color();
@@ -1098,6 +1156,11 @@ export default function AtelierRoom3D() {
       p.vistaMat.uniforms.uScene.value = s.view;
       p.vistaMat.uniforms.uTime.value = reduced ? 0 : t;
       p.vista.visible = !photo;
+      /* The old skyline is real geometry far out past the pane, and
+         because the pane writes no depth it drew straight over it —
+         two cities on top of each other. Once the baked city is up it
+         is the city, and the geometry goes. */
+      p.cityGroup.visible = !(photo && built.vistas.lit(s.view));
 
       p.rainMat.uniforms.uTime.value = reduced ? 0 : t;
       /* Weather belongs to the view. A mountain range behind a
@@ -1175,6 +1238,49 @@ export default function AtelierRoom3D() {
       vistaTint.copy(skyMid).lerp(WHITE, 0.55).multiplyScalar(0.45 + 0.55 * (1 - night));
       vistaTint.lerp(WHITE, 1 - night);
       built.vistas.tint(vistaTint);
+
+      /* The baked scenes are lit rather than tinted. Their light is
+         the room's own sun and ambient, scaled down to suit an
+         albedo — the same two lamps, so a dusk that turns the room
+         orange turns the city orange with it. The haze is the sky's
+         horizon colour, so distance always fades toward the sky that
+         is actually behind it, and the windows come on with the
+         room's own sense of how lit the city is. */
+      if (photo && built.vistas.lit(s.view)) {
+        vistaEnv.light.copy(built.lamps.ambient.color).multiplyScalar(cur.ambI * 0.2);
+        lightTmp.copy(built.lamps.sun.color).multiplyScalar(cur.sunI * 0.2);
+        vistaEnv.light.add(lightTmp);
+        vistaEnv.top.copy(vu.uTop.value as THREE.Color);
+        vistaEnv.mid.copy(vu.uMid.value as THREE.Color);
+        vistaEnv.bot.copy(vu.uBot.value as THREE.Color);
+        vistaEnv.day = Math.min(1, Math.max(0, (cur.sunI - 0.3) / 3.3));
+        vistaEnv.stars = starAmt;
+        vistaEnv.lights = cur.city;
+        const vm = VISTA_MOODS[s.view];
+        if (vm?.fixed) {
+          const fx = vm.fixed;
+          vistaEnv.top.setHex(fx.top);
+          vistaEnv.mid.setHex(fx.mid);
+          vistaEnv.bot.setHex(fx.bot);
+          vistaEnv.light.setHex(fx.light);
+          vistaEnv.day = fx.day;
+          vistaEnv.stars = fx.stars;
+          vistaEnv.lights = fx.lights;
+        } else if (vm?.night) {
+          /* The scene's own night takes over as the sun goes: all of
+             it at night, none of it by the time the sun is up. */
+          const nk = Math.min(1, Math.max(0, (1.0 - cur.sunI) / 0.7));
+          vistaEnv.top.lerp(moodTmp.setHex(vm.night.top), nk);
+          vistaEnv.mid.lerp(moodTmp.setHex(vm.night.mid), nk);
+          vistaEnv.bot.lerp(moodTmp.setHex(vm.night.bot), nk);
+          // Its own moonlight too, in place of the room's night light,
+          // which is a strong blue meant for a purple city.
+          vistaEnv.light.lerp(moodTmp.setHex(vm.night.moon), nk);
+        }
+        vistaEnv.haze.copy(vistaEnv.bot);
+        vistaEnv.time = reduced ? 0 : t;
+        built.vistas.env(vistaEnv);
+      }
 
       // Screens.
       const monitorFocus = touch("monitor");
@@ -1382,6 +1488,12 @@ export default function AtelierRoom3D() {
         const pos = useNarrow ? sh.narrowPos! : sh.pos;
         wantAim.set(aim[0], aim[1], aim[2]);
         wantPos.set(pos[0], pos[1], pos[2]);
+        const subject = sh.follow ? built.life.find((l) => l.name === sh.follow) : undefined;
+        if (subject) {
+          subject.group.getWorldPosition(followAt);
+          wantAim.add(followAt);
+          wantPos.add(followAt);
+        }
 
         /* Fit, rather than place.
          *
