@@ -10,11 +10,11 @@ import { projects, getProject } from "@/lib/projects";
  */
 type Props = { params: Promise<{ slug: string }> };
 
+/** Projects with their own static route under /work, which wins over this one. */
+const OWN_PAGES = new Set(["luxe", "nexus", "nertia", "aide"]);
+
 export function generateStaticParams() {
-  // NERTIA and LUXE have their own static routes under /work.
-  return projects
-    .filter((p) => p.slug !== "nertia" && p.slug !== "luxe")
-    .map((p) => ({ slug: p.slug }));
+  return projects.filter((p) => !OWN_PAGES.has(p.slug)).map((p) => ({ slug: p.slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

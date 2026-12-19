@@ -43,13 +43,13 @@ export const projects: Project[] = [
       "Numbered running wear. A chip in every hem holds a sealed AR effect, and every run can be a race.",
   },
   {
-    slug: "altura",
-    name: "ALTURA",
-    kind: "Automotive concept",
-    tags: ["Concept", "Brand experience", "Interactive"],
-    artClass: "art-altura",
+    slug: "aide",
+    name: "AIDE",
+    kind: "AI front desk · Local business",
+    tags: ["Live demo", "Agentic AI", "Tool use"],
+    artClass: "art-aide",
     summary:
-      "A marque launch told as a single scroll. Light, surface and silence.",
+      "A front desk that texts back. It books the chair, takes the order and flags the emergency, and the owner sees every move.",
   },
 ];
 

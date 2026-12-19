@@ -610,10 +610,13 @@ body[data-racing] .mast {
     radial-gradient(80% 74% at 62% 46%, rgba(34, 156, 109, 0.26), transparent 74%),
     linear-gradient(150deg, #11442f 0%, #0b2c20 54%, #04150e 100%);
 }
-.art-altura {
+.art-aide {
+  /* The stage itself, mid-scene: the customer's texts and the owner's
+     board they land on. Night blue to match the case page. */
   background:
-    radial-gradient(40% 24% at 74% 62%, rgba(214, 44, 40, 0.55), transparent 70%),
-    linear-gradient(160deg, #1b1c20 0%, #0c0d10 58%, #050506 100%);
+    url("/images/projects/aide-art.webp") 50% 12% / cover no-repeat,
+    radial-gradient(60% 50% at 70% 36%, rgba(114, 187, 255, 0.2), transparent 70%),
+    linear-gradient(150deg, #0e1a2a 0%, #070d16 56%, #04070c 100%);
 }
 
 /* ═══════════════ MANIFESTO ═══════════════ */
@@ -791,6 +794,11 @@ body[data-racing] .mast {
 */
 .case-panel { --scrim: 5, 4, 4; }
 .case-panel.nexus { --scrim: 3, 16, 11; } /* --nex-void, the case study's own ground */
+.case-panel.aide { --scrim: 4, 7, 12; } /* --aide-void */
+/* A portrait crop of a square shot: keep the phone, which is the story. */
+@media (max-width: 760px) {
+  .art-aide { background-position: 4% 0%, center, center; }
+}
 
 /*
   The small caps go with it. The warm grey these inherit is the site's
@@ -802,6 +810,10 @@ body[data-racing] .mast {
 .case-panel.nexus .case-tags,
 .case-panel.nexus .case-idx {
   color: #8bb2a0; /* --nex-dim */
+}
+.case-panel.aide .case-tags,
+.case-panel.aide .case-idx {
+  color: #97a8bc; /* --aide-dim, for the same reason */
 }
 
 .case-panel::after {
