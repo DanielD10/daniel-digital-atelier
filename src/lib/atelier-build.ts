@@ -1441,18 +1441,32 @@ export function buildRoom(): Built {
   bracket.add(armBar);
   root.add(bracket);
 
+  /*
+   * The glass sits behind the frame, not flush with it.
+   *
+   * The dark plane used to be exactly TV_W x TV_H — the same
+   * rectangle as the opening — so it met the cabinet edge to edge
+   * with no overlap at all, and the set read as a picture stuck on
+   * the front of a box rather than a tube recessed inside one. A
+   * real cabinet laps over the picture on every side. Pulling the
+   * plane in by the inset and dropping it back behind the fascia
+   * gives the frame something to sit proud of, and gives the
+   * screen somewhere to be.
+   */
+  const GLASS_INSET = 0.018;
+
   const tvOff = new THREE.Mesh(
-    keep(new THREE.PlaneGeometry(TV_W, TV_H)),
+    keep(new THREE.PlaneGeometry(TV_W - GLASS_INSET * 2, TV_H - GLASS_INSET * 2)),
     keep(new THREE.MeshStandardMaterial({ color: 0x0b0d10, roughness: 0.1, metalness: 0.85 })),
   );
-  tvOff.position.set(0, 0, 0.072);
+  tvOff.position.set(0, 0, 0.064);
   tvSet.add(tvOff);
 
   const tvGlow = new THREE.Mesh(
-    keep(new THREE.PlaneGeometry(TV_W, TV_H)),
+    keep(new THREE.PlaneGeometry(TV_W - GLASS_INSET * 2, TV_H - GLASS_INSET * 2)),
     keep(new THREE.MeshBasicMaterial({ color: 0x89c8ff, transparent: true, opacity: 0 })),
   );
-  tvGlow.position.set(0, 0, 0.068);
+  tvGlow.position.set(0, 0, 0.062);
   tvSet.add(tvGlow);
 
   root.add(tvSet);
@@ -1471,7 +1485,8 @@ export function buildRoom(): Built {
   }
 
   // Where the CSS3D picture goes, in world space.
-  const tvScreenPos = new THREE.Vector3(0, 0, 0.076).applyAxisAngle(new THREE.Vector3(0, 1, 0), TV_YAW).add(TV_ANCHOR);
+  // Sits a hair in front of the dark glass, inside the same recess.
+  const tvScreenPos = new THREE.Vector3(0, 0, 0.068).applyAxisAngle(new THREE.Vector3(0, 1, 0), TV_YAW).add(TV_ANCHOR);
 
   /* ══ The flat screen ═════════════════════════════════════
      A modern panel on the long wall, facing the sofa — the
