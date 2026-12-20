@@ -196,7 +196,7 @@ function floor(biz: BizId, desk0: Desk, clock: Clock, thread: ChatMsg[], reply: 
       return a.urgency === "urgent" && !!at && minutesUntil(clock, at) > -30;
     });
     if (!recent) {
-      const name = biz === "clinic" ? "notify_staff" : "notify_owner";
+      const name = biz === "clinic" || biz === "hr" ? "notify_staff" : "notify_owner";
       const out = runTool(desk, name, {
         urgency: "urgent",
         reason: risk === "crisis" ? "Possible crisis" : "Possible emergency",

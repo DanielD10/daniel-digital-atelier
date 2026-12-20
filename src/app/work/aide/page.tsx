@@ -19,7 +19,7 @@ const project = getProject("aide")!;
 export const metadata: Metadata = {
   title: "AIDE",
   description:
-    "An AI front desk for small businesses and medical practices. It books, takes orders, verifies patients, routes refills, drafts chart notes and gets a person on every emergency, and the owner sees every action it takes.",
+    "An AI front desk for small businesses, medical practices and HR. It books, takes orders, verifies patients, routes refills, drafts chart notes, logs time off, answers from the handbook and gets a person on every emergency, and the owner sees every action it takes.",
   alternates: { canonical: "/work/aide" },
   openGraph: {
     title: `AIDE — ${project.kind}`,
@@ -42,12 +42,12 @@ export default function AidePage() {
           <p className="aide-standfirst">
             Small shops lose customers at the front desk. A text comes in mid-haircut, an order lands while the
             line&apos;s ten deep, a leak gets reported at 9 at night, a patient needs a refill while the phones are
-            ringing. <strong>AIDE answers, books, rings up, checks in and escalates on its own</strong>, and every
-            move it makes shows up on the owner&apos;s screen as it happens.
+            ringing, a forklift driver calls out sick at 5 AM. <strong>AIDE answers, books, rings up, checks in and
+            escalates on its own</strong>, and every move it makes shows up on the owner&apos;s screen as it happens.
           </p>
           <p className="aide-label">
-            The businesses below are made up, and so are their patients and their 555 numbers. Nothing on this page
-            sends a real text or touches a real chart.
+            The businesses below are made up, and so are their patients, their employees and their 555 numbers.
+            Nothing on this page sends a real text or touches a real chart.
           </p>
         </section>
 
@@ -78,9 +78,9 @@ export default function AidePage() {
           <div className="aide-thesis-item">
             <h3>Safety isn&apos;t a prompt</h3>
             <p>
-              At the clinic, nothing about a patient moves until their name and birthday match, and that check lives in
-              the tools. If a text sounds like an emergency and the reply forgot to say 911, code adds the line and
-              pages a person. The model can be talked around. The code can&apos;t.
+              At the clinic and on the HR line, nothing about a person moves until their identity checks out, and that
+              check lives in the tools. If a text sounds like an emergency and the reply forgot to say 911, code adds
+              the line and pages a person. The model can be talked around. The code can&apos;t.
             </p>
           </div>
           <div className="aide-thesis-item">
@@ -101,7 +101,7 @@ export default function AidePage() {
           <div className="aide-notes-grid">
             <section>
               <p className="micro">How it works</p>
-              <h2>A loop and fourteen tools.</h2>
+              <h2>A loop and twenty tools.</h2>
               <p>
                 Each text goes to Claude with the thread, the shop&apos;s facts and today&apos;s book. Claude either
                 answers or asks for a tool. The tool runs on the server, its result goes back, and the loop repeats

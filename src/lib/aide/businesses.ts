@@ -3,18 +3,19 @@
  *
  * Invented, and labelled as invented on the page, but built the way
  * the real ones are: a barbershop that lives by its calendar, a coffee
- * truck that lives by its queue, a roofer that lives by its leads, and
- * a family practice that lives by all three plus the rules that come
+ * truck that lives by its queue, a roofer that lives by its leads, a
+ * family practice that lives by all three plus the rules that come
  * with patients — who may be told what, what a front desk must never
- * say, and when the only right answer is 911. Between them they cover
- * the jobs a front desk actually does.
+ * say, and when the only right answer is 911 — and an HR line, where
+ * the customer is an employee and the rules are the handbook's.
+ * Between them they cover the jobs a front desk actually does.
  *
  * Everything the agent may say about a business comes from here.
  * The prompt hands it these facts and the tools enforce them, so a
  * price or an opening time cannot come from anywhere else.
  */
 
-export type BizId = "barber" | "coffee" | "roofing" | "clinic";
+export type BizId = "barber" | "coffee" | "roofing" | "clinic" | "hr";
 
 /** Opening hours by weekday (0 = Sunday), minutes since midnight. */
 export type Hours = ([number, number] | null)[];
@@ -234,6 +235,38 @@ export const BUSINESSES: Record<BizId, Business> = {
       "Prices below are self-pay. With insurance, the copay depends on the plan.",
     ],
     closedNote: "Clinic closed",
+  },
+
+  hr: {
+    id: "hr",
+    name: "Riverline Freight People Desk",
+    short: "Riverline HR",
+    kind: "HR help line at a freight and warehouse company",
+    phone: "(210) 555-0175",
+    owner: "Dana",
+    escalation: "Dana, the HR manager",
+    hours: [null, [H(8), H(17)], [H(8), H(17)], [H(8), H(17)], [H(8), H(17)], [H(8), H(17)], null],
+    staff: ["Dana", "Luis"],
+    step: 30,
+    services: [
+      { name: "Meeting with HR", minutes: 30, price: 0, note: "private, in person or by phone" },
+      { name: "Benefits question", minutes: 30, price: 0, staff: ["Luis"], note: "enrollment, plans and 401(k)" },
+    ],
+    facts: [
+      "Riverline Freight is a trucking and warehouse company in San Antonio with about 140 employees: warehouse crews, drivers and an office.",
+      "HR is Dana, the HR manager, and Luis, who handles benefits and payroll questions. The office is open Monday to Friday, 8 AM to 5 PM.",
+      "Employees text this line to call out sick, check and request time off, ask about the handbook, swap shifts, book time with HR, and report problems.",
+      "Pay stubs, W-2s and benefit plan details are in the payroll app.",
+    ],
+    policies: [
+      "Verify an employee with their employee ID and date of birth before sharing or changing anything about them.",
+      "Never share anything about another employee: pay, address, schedule, time off, discipline or reports.",
+      "Policy answers come from the handbook, with the section number. If the handbook doesn't cover it, say so and offer Dana.",
+      "No legal advice and no promises about outcomes. Legal questions go to Dana.",
+      "Reports of harassment, discrimination, safety or pay problems are confidential, go to Dana only, and can't be retaliated against.",
+      "Managers approve vacation and shift swaps. The help line requests them; it never approves them.",
+    ],
+    closedNote: "HR office closed",
   },
 };
 

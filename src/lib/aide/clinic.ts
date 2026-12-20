@@ -802,7 +802,7 @@ export function runClinicTool(desk: Desk, name: string, a: Record<string, unknow
             ? "The on-call provider will call you within 30 minutes"
             : "Rosa will call you within 15 minutes"
           : next
-            ? `Rosa will reply when the office opens ${fmtDay(next.date, clock.date)} at ${fmtTime(next.minutes)}`
+            ? `Rosa will reply when the office opens${next.date === clock.date ? "" : ` ${fmtDay(next.date, clock.date)}`} at ${fmtTime(next.minutes)}`
             : "Rosa will reply today";
       return {
         desk,

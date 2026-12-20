@@ -42,8 +42,14 @@ const WORKING: Record<string, string> = {
   register_patient: "Registering you",
   check_insurance: "Checking your plan",
   request_refill: "Sending it to the care team",
-  notify_staff: "Paging the nurse",
+  notify_staff: "Getting a person",
   safety: "Safety check",
+  verify_employee: "Checking your ID",
+  get_time_off: "Checking your balance",
+  request_time_off: "Putting it in",
+  search_handbook: "Checking the handbook",
+  request_shift_swap: "Sending the swap",
+  file_report: "Sending it to Dana",
 };
 
 /** What the desk does for each kind of business, for the tabs. */
@@ -52,6 +58,7 @@ const JOB: Record<BizId, string> = {
   coffee: "Takes orders",
   roofing: "Qualifies jobs",
   clinic: "Patients + refills",
+  hr: "Time off + policy",
 };
 
 /** The board's rows are narrow; a visit type doesn't need its last word there. */
@@ -468,6 +475,26 @@ function Board({ desk, clock }: { desk: Desk; clock: Clock }) {
         count: `${visits} inspection${visits === 1 ? "" : "s"} booked`,
       };
     }
+    if (desk.biz === "hr" && desk.hr) {
+      const hr = desk.hr;
+      const outs = hr.requests.filter((t) => t.source === "aide" && t.status === "logged").length;
+      const asks = hr.requests.filter((t) => t.source === "aide" && t.status === "pending").length + hr.swaps.filter((s) => s.source === "aide").length;
+      const answers = hr.asked.filter((q) => q.source === "aide").length;
+      const reports = hr.reports.length;
+      const meetings = desk.bookings.filter((x) => x.source === "aide" && x.status === "booked").length;
+      const parts = [
+        outs && `${outs} logged`,
+        asks && `${asks} request${asks === 1 ? "" : "s"}`,
+        answers && `${answers} answer${answers === 1 ? "" : "s"}`,
+        reports && `${reports} report${reports === 1 ? "" : "s"}`,
+        meetings && `${meetings} meeting${meetings === 1 ? "" : "s"}`,
+      ].filter(Boolean);
+      return {
+        label: "Handled by AIDE",
+        value: String(outs + asks + answers + reports + meetings),
+        count: parts.length ? parts.join(" · ") : `${hr.verified.length} verified`,
+      };
+    }
     if (desk.biz === "clinic" && desk.clinic) {
       const visits = desk.bookings.filter((x) => x.source === "aide" && x.status === "booked").length;
       const refills = desk.clinic.refills.filter((r) => r.source === "aide").length;
@@ -493,7 +520,7 @@ function Board({ desk, clock }: { desk: Desk; clock: Clock }) {
     <div className="aide-board">
       <header className="aide-board-head">
         <div>
-          <p className="aide-kicker">The owner&rsquo;s board</p>
+          <p className="aide-kicker">{desk.biz === "clinic" ? "The front office" : desk.biz === "hr" ? "HR\u2019s board" : "The owner\u2019s board"}</p>
           <p className="aide-board-title">{b.name}</p>
           <p className="aide-board-time">
             {fmtDate(clock.date)} · {fmtTime(clock.minutes)} ·{" "}
@@ -516,8 +543,8 @@ function Board({ desk, clock }: { desk: Desk; clock: Clock }) {
           {alerts.map((a) => (
             <li key={a.id} className={`aide-alert is-${a.urgency}`}>
               <strong>
-                {a.urgency === "urgent" ? "Urgent" : desk.biz === "clinic" ? "Nurse" : "Owner"} · {desk.biz === "clinic" ? "paged" : "texted"}{" "}
-                {a.to ?? b.owner}
+                {a.urgency === "urgent" ? "Urgent" : desk.biz === "clinic" ? "Nurse" : desk.biz === "hr" ? "HR" : "Owner"} ·{" "}
+                {desk.biz === "clinic" ? "paged" : desk.biz === "hr" ? "sent to" : "texted"} {a.to ?? b.owner}
               </strong>
               <span>
                 {a.reason}: {a.summary}
@@ -529,6 +556,7 @@ function Board({ desk, clock }: { desk: Desk; clock: Clock }) {
 
       {desk.biz === "barber" && <Book desk={desk} clock={clock} />}
       {desk.biz === "clinic" && <Practice desk={desk} clock={clock} />}
+      {desk.biz === "hr" && <People desk={desk} clock={clock} />}
       {desk.biz === "coffee" && <Queue desk={desk} clock={clock} />}
       {desk.biz === "roofing" && <Jobs desk={desk} clock={clock} />}
     </div>
@@ -776,5 +804,108 @@ function Practice({ desk, clock }: { desk: Desk; clock: Clock }) {
         </div>
       </div>
     </>
+  );
+}
+
+const KIND: Record<string, string> = { vacation: "Vacation", sick: "Sick", bereavement: "Bereavement", unpaid: "Unpaid" };
+
+/** "Mon, Dec 21" or "Mon, Jan 11 – Fri, Jan 15", short enough for a row. */
+const span = (start: string, end: string) => (start === end ? fmtDate(start) : `${fmtDate(start)} – ${fmtDate(end)}`);
+
+/** HR's side: who's out, what's waiting on a supervisor, what the handbook answered, and what only Dana sees. */
+function People({ desk, clock }: { desk: Desk; clock: Clock }) {
+  const hr = desk.hr;
+  if (!hr) return null;
+  const team = (id: string) => hr.employees.find((e) => e.id === id)?.team ?? "";
+  const out = hr.requests.filter((t) => t.status === "logged" && t.end >= clock.date).sort((p, q) => (p.start < q.start ? -1 : 1));
+  const waiting = [
+    ...hr.requests.filter((t) => t.status === "pending").map((t) => ({ key: t.id, at: t.at, source: t.source, who: t.employee, what: `${KIND[t.kind]} · ${span(t.start, t.end)} · ${t.hours}h`, to: t.manager })),
+    ...hr.swaps.map((s) => ({ key: s.id, at: s.at, source: s.source, who: s.employee, what: `Swap with ${s.with} · ${fmtDate(s.date)}`, to: s.manager })),
+  ].sort((p, q) => (p.at < q.at ? 1 : -1));
+  const now = stamp(clock.date, clock.minutes);
+  // What AIDE booked always makes the list; the rest of the week fills it.
+  const upcoming = desk.bookings.filter((x) => x.status === "booked" && x.start >= now).sort((p, q) => (p.start < q.start ? -1 : 1));
+  const mine = upcoming.filter((x) => x.source === "aide");
+  const meetings = [...mine, ...upcoming.filter((x) => x.source !== "aide").slice(0, Math.max(0, 4 - mine.length))].sort((p, q) =>
+    p.start < q.start ? -1 : 1,
+  );
+  return (
+    <div className="aide-book aide-hr">
+      <div>
+        <p className="aide-sub">Out · logged, supervisor told</p>
+        <ol className="aide-leads">
+          {out.length === 0 && <li className="aide-row-empty">Nobody out.</li>}
+          {out.map((t) => (
+            <li key={t.id} className={`aide-lead${t.source === "aide" ? " is-aide" : ""}`}>
+              <div className="aide-order-top">
+                <span className={`aide-urgency${t.kind === "sick" ? " is-soon" : ""}`}>{KIND[t.kind]}</span>
+                <span className="aide-order-name">
+                  {t.employee} <em className="aide-dim">{team(t.empId)}</em>
+                </span>
+                {t.source === "aide" ? <Tag /> : <span className="aide-src">{t.source}</span>}
+              </div>
+              <p className="aide-order-items">
+                {span(t.start, t.end)} · {t.hours}h · {t.manager.split(" ")[0]} knows
+              </p>
+            </li>
+          ))}
+        </ol>
+        <p className="aide-sub aide-sub-gap">Waiting on supervisors</p>
+        <ol className="aide-leads">
+          {waiting.length === 0 && <li className="aide-row-empty">Nothing waiting.</li>}
+          {waiting.map((w) => (
+            <li key={w.key} className={`aide-lead${w.source === "aide" ? " is-aide" : ""}`}>
+              <div className="aide-order-top">
+                <span className="aide-order-id">{w.key}</span>
+                <span className="aide-order-name">{w.who}</span>
+                {w.source === "aide" ? <Tag /> : <span className="aide-src">{w.source}</span>}
+              </div>
+              <p className="aide-order-items">
+                {w.what} · to {w.to.split(" ")[0]}
+              </p>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div>
+        <p className="aide-sub">Answered from the handbook</p>
+        <ol className="aide-done aide-asked">
+          {hr.asked.length === 0 && <li className="aide-row-empty">No questions yet today.</li>}
+          {[...hr.asked].reverse().map((q, i) => (
+            <li key={`${q.at}-${i}`}>
+              <time>{fmtTime(parseStamp(q.at)!.minutes)}</time>
+              <span>{q.q}</span>
+              <b>{q.sections.join(" ") || "→ Dana"}</b>
+            </li>
+          ))}
+        </ol>
+        <p className="aide-sub aide-sub-gap">Confidential · Dana only</p>
+        <ol className="aide-leads">
+          {hr.reports.length === 0 && <li className="aide-row-empty">No reports.</li>}
+          {[...hr.reports].reverse().map((r) => (
+            <li key={r.id} className="aide-lead is-aide aide-sealed">
+              <div className="aide-order-top">
+                <span className="aide-order-id">{r.id}</span>
+                <span className="aide-order-name">{r.category[0].toUpperCase() + r.category.slice(1)}</span>
+                <Tag />
+              </div>
+              <p className="aide-order-items">Details sealed. {r.anonymous ? "Anonymous." : "Reporter known to Dana."}</p>
+            </li>
+          ))}
+        </ol>
+        <p className="aide-sub aide-sub-gap">HR calendar</p>
+        <ol className="aide-visits">
+          {meetings.map((x) => (
+            <li key={`${x.id}-${x.start}`} className={`aide-row${x.source === "aide" ? " is-aide" : ""}`}>
+              <time>{shortWhen(x.start, clock.date)}</time>
+              <span className="aide-row-what">
+                {x.staff} <em>{x.source === "aide" ? x.reason : x.service}</em>
+              </span>
+              {x.source === "aide" ? <Tag /> : <span className="aide-src">{x.source}</span>}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
   );
 }

@@ -1,5 +1,6 @@
 import { BUSINESSES, cents, money, type BizId, type Business, type MenuItem, type Service } from "./businesses";
 import { CLINIC_SCHEMAS, CLINIC_TOOLS, clinicNotes, clinicPrices, runClinicTool, sanitizeClinic, seedClinic } from "./clinic";
+import { HR_SCHEMAS, HR_TOOLS, hrNotes, hrReference, runHrTool, sanitizeHr, seedHr } from "./hr";
 import {
   bookingView,
   fail,
@@ -21,6 +22,7 @@ import {
   type Booking,
   type ClinicState,
   type Desk,
+  type HrState,
   type Lead,
   type Order,
   type OrderLine,
@@ -98,6 +100,10 @@ export function seedDesk(biz: BizId, clock: Clock): Desk {
 
   if (biz === "clinic") {
     seedClinic(desk, clock);
+    return desk;
+  }
+  if (biz === "hr") {
+    seedHr(desk, clock);
     return desk;
   }
 
@@ -338,10 +344,12 @@ const TOOLSETS: Record<BizId, ToolName[]> = {
   coffee: ["place_order", "update_order", "find_bookings", "notify_owner"],
   roofing: ["create_lead", "check_availability", "book_appointment", "find_bookings", "change_booking", "cancel_booking", "notify_owner"],
   clinic: CLINIC_TOOLS,
+  hr: HR_TOOLS,
 };
 
 export function toolsFor(biz: BizId): Schema[] {
   if (biz === "clinic") return TOOLSETS.clinic.map((n) => CLINIC_SCHEMAS[n]!);
+  if (biz === "hr") return TOOLSETS.hr.map((n) => HR_SCHEMAS[n]!);
   return TOOLSETS[biz].map((n) => S[n as keyof typeof S]);
 }
 
@@ -423,6 +431,7 @@ export function runTool(desk0: Desk, name: string, input: unknown, clock: Clock)
 
   if (!allowed(desk.biz, name)) return fail(desk, `${name} — not available here`, `No tool called ${name} at ${b.name}.`);
   if (desk.biz === "clinic") return runClinicTool(desk, name, a, clock);
+  if (desk.biz === "hr") return runHrTool(desk, name, a, clock);
 
   switch (name) {
     case "check_availability": {
@@ -711,6 +720,11 @@ export function runTool(desk0: Desk, name: string, input: unknown, clock: Clock)
 
 /** What this conversation has already done, so a follow-up can refer to it. */
 export function sessionNotes(desk: Desk, clock: Clock): string {
+  if (desk.biz === "hr") {
+    const lines = hrNotes(desk);
+    for (const al of desk.alerts.filter((y) => y.at >= stamp(clock.date, 0))) lines.push(`- Dana alerted (${al.urgency}): ${al.reason}.`);
+    return lines.length ? lines.join("\n") : "- Nothing yet. No one has been verified.";
+  }
   if (desk.biz === "clinic") {
     const lines = clinicNotes(desk, clock);
     for (const al of desk.alerts.filter((y) => y.at >= stamp(clock.date, 0))) lines.push(`- Nurse alerted (${al.urgency}): ${al.reason}.`);
@@ -748,6 +762,12 @@ export function sanitizeDesk(x: unknown, biz: BizId): Desk | null {
     const c = sanitizeClinic(x.clinic);
     if (!c) return null;
     clinic = c;
+  }
+  let hr: HrState | undefined;
+  if (biz === "hr") {
+    const h = sanitizeHr(x.hr);
+    if (!h) return null;
+    hr = h;
   }
   const { bookings, orders, leads, alerts } = x;
   if (![bookings, orders, leads, alerts].every(Array.isArray)) return null;
@@ -831,12 +851,14 @@ export function sanitizeDesk(x: unknown, biz: BizId): Desk | null {
     alerts: A as Alert[],
     seq: Math.floor(x.seq as number),
     ...(clinic ? { clinic } : {}),
+    ...(hr ? { hr } : {}),
   });
 }
 
 /** The services and menu as the model reads them. */
 export function priceList(b: Business): string {
   if (b.id === "clinic") return clinicPrices();
+  if (b.id === "hr") return hrReference();
   if (b.menu) {
     const menu = b.menu
       .map((m) => `- ${m.name}: ${m.sizes ? m.sizes.map((s) => `${s.label} ${cents(s.price)}`).join(", ") : cents(m.price ?? 0)}`)

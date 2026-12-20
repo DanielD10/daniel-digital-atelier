@@ -678,6 +678,15 @@
 /* The practice: three providers' columns are narrow, so the rows say less. */
 .aide-chairs.is-3 .aide-row { grid-template-columns: 58px minmax(0, 1fr) auto; gap: 8px; padding: 7px 8px; }
 .aide-clinic { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+
+/* HR: what's moving on the left, what's answered and sealed on the right. */
+.aide-hr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.aide-dim { font-style: normal; font-weight: 400; color: var(--aide-faint); margin-left: 6px; font-size: 11.5px; }
+.aide-asked li { grid-template-columns: 62px minmax(0, 1fr) auto; }
+.aide-done .aide-row-empty { display: block; margin-top: 0; border-top: 0; }
+.aide-asked span { white-space: normal; }
+.aide-asked b { color: var(--aide-signal); }
+.aide-sealed { background: repeating-linear-gradient(135deg, rgba(114, 187, 255, 0.05) 0 6px, transparent 6px 12px) !important; }
 .aide-flag {
   display: inline-block;
   margin-left: 8px;
@@ -1026,6 +1035,7 @@
   .aide-chairs { grid-template-columns: minmax(0, 1fr); }
   .aide-jobs { grid-template-columns: minmax(0, 1fr); }
   .aide-clinic { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .aide-hr { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 
 @media (max-width: 900px) {

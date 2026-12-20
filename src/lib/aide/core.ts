@@ -6,8 +6,9 @@ import { addDays, fmtDate, fmtTime, fmtWhen, parseStamp, stamp, weekday, type Cl
  * arithmetic, and the small, strict helpers the tools are built from.
  *
  * The desks themselves — the shops in desk.ts, the practice in
- * clinic.ts — import from here and never from each other, so each can
- * grow its own rules without the others noticing.
+ * clinic.ts, the HR line in hr.ts — import from here and never from
+ * each other, so each can grow its own rules without the others
+ * noticing.
  */
 
 export type Source = "aide" | "phone" | "walk-in" | "web";
@@ -108,6 +109,69 @@ export type ClinicState = {
   misses?: number;
 };
 
+/** Someone who works at the company, as much as HR's front line may see. */
+export type Employee = {
+  id: string;
+  first: string;
+  last: string;
+  dob: string;
+  phone: string;
+  role: string;
+  team: "Warehouse" | "Drivers" | "Office";
+  /** Their supervisor, who approves time off and swaps. */
+  manager: string;
+  hired: string;
+  /** Hours left this year. */
+  vacation: number;
+  sick: number;
+  shift: string;
+  source: Source;
+};
+
+export type TimeOff = {
+  id: string;
+  empId: string;
+  employee: string;
+  kind: "vacation" | "sick" | "bereavement" | "unpaid";
+  start: string;
+  end: string;
+  hours: number;
+  /** Vacation and unpaid wait on the manager; sick and bereavement are logged and the manager told. */
+  status: "pending" | "logged";
+  manager: string;
+  at: string;
+  source: Source;
+};
+
+export type Swap = {
+  id: string;
+  empId: string;
+  employee: string;
+  with: string;
+  date: string;
+  status: "pending";
+  manager: string;
+  at: string;
+  source: Source;
+};
+
+/** A confidential report. The board shows its category; the details go to the HR manager. */
+export type Report = { id: string; category: string; summary: string; anonymous: boolean; at: string; source: Source };
+
+/** A question the handbook answered, and where. */
+export type Asked = { q: string; sections: string[]; at: string; source: Source };
+
+export type HrState = {
+  employees: Employee[];
+  requests: TimeOff[];
+  swaps: Swap[];
+  reports: Report[];
+  asked: Asked[];
+  /** Employees whose ID and date of birth matched in this conversation. */
+  verified: string[];
+  misses?: number;
+};
+
 export type Desk = {
   biz: BizId;
   bookings: Booking[];
@@ -116,6 +180,7 @@ export type Desk = {
   alerts: Alert[];
   seq: number;
   clinic?: ClinicState;
+  hr?: HrState;
 };
 
 export type ToolName =
@@ -132,7 +197,13 @@ export type ToolName =
   | "verify_patient"
   | "register_patient"
   | "check_insurance"
-  | "request_refill";
+  | "request_refill"
+  | "verify_employee"
+  | "get_time_off"
+  | "request_time_off"
+  | "search_handbook"
+  | "request_shift_swap"
+  | "file_report";
 
 export type ToolOutcome = {
   desk: Desk;
@@ -148,7 +219,7 @@ export type ToolOutcome = {
 /* ═════════════════════════ helpers ═════════════════════════ */
 
 /** How far ahead a booking must start, so nobody books the chair in five minutes. */
-export const LEAD_MINUTES: Record<BizId, number> = { barber: 30, coffee: 0, roofing: 120, clinic: 60 };
+export const LEAD_MINUTES: Record<BizId, number> = { barber: 30, coffee: 0, roofing: 120, clinic: 60, hr: 60 };
 
 export const str = (x: unknown, max = 120) => (typeof x === "string" ? x.trim().slice(0, max) : "");
 

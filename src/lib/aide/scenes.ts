@@ -1,7 +1,8 @@
 import { BUSINESSES, money, type BizId } from "./businesses";
 import { aLas, diaEs, esProvider, horaEs } from "./clinic";
+import { nextWorkday } from "./hr";
 import { openSlots, runTool, type Desk, type ToolName } from "./desk";
-import { addDays, fmtDay, fmtTime, fmtWhen, parseStamp, weekday, type Clock } from "./time";
+import { addDays, fmtDate, fmtDay, fmtTime, fmtWhen, parseStamp, weekday, type Clock } from "./time";
 
 /**
  * Four conversations the page can play without a model.
@@ -480,6 +481,182 @@ SCENES.push(
       {
         who: "aide",
         text: () => "I'm the clinic's automated assistant, and a dose has to come from a nurse or doctor who can ask about his weight and his health. They're on it and will call you.",
+      },
+    ],
+  },
+);
+
+/* ═════════════════════════ the HR line ═════════════════════════ */
+
+/** "Monday" or "tomorrow", for the day an employee is talking about. */
+const dayWord = (date: string, today: string) => fmtDay(date, today).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /, "");
+
+SCENES.push(
+  {
+    id: "callout",
+    biz: "hr",
+    title: "Calling out sick before dawn",
+    line: "Checks his ID, logs the sick day against his balance, and tells his supervisor, before anyone at HR is awake.",
+    steps: [
+      {
+        set: (c) => {
+          // Today if there's still two hours before a 6 AM shift, else his next one.
+          c.r.day = c.clock.minutes <= 4 * 60 ? nextWorkday(c.clock, true) : nextWorkday(c.clock);
+        },
+      },
+      { who: "customer", text: (c) => `hey this is marcus webb, RF-1187. i'm sick, can't make my shift ${dayWord(c.r.day, c.clock.date)}` },
+      { who: "aide", text: () => "Sorry you're sick, Marcus. To log it, can you text your date of birth?" },
+      { who: "customer", text: () => "2/14/1990" },
+      { tool: "verify_employee", input: () => ({ employee_id: "RF-1187", dob: "1990-02-14" }), save: "v" },
+      { tool: "request_time_off", input: (c) => ({ employee_id: "RF-1187", kind: "sick", start: c.r.day, end: c.r.day }), save: "out" },
+      {
+        who: "aide",
+        text: (c) =>
+          `Done. You're out sick ${dayWord(c.r.day, c.clock.date)}, 8 hours of sick time, ${c.r.out.sick_hours_left} left. Tony knows. Feel better, and if it runs past three days, bring a doctor's note (§2.2).`,
+      },
+    ],
+  },
+
+  {
+    id: "pto",
+    biz: "hr",
+    title: "Vacation, with the rules applied",
+    line: "Checks his balance, turns down dates that break the notice rule or peak season, then files the week that works.",
+    steps: [
+      {
+        set: (c) => {
+          // Next week, which the notice rule won't allow, then the first clear week three weeks out.
+          let mon = addDays(c.clock.date, 1);
+          while (weekday(mon) !== 1) mon = addDays(mon, 1);
+          c.r.soon = [mon, addDays(mon, 2)];
+          let later = addDays(c.clock.date, 21);
+          while (weekday(later) !== 1 || (later.slice(5) >= "12-08" && later.slice(5) <= "12-24")) later = addDays(later, 1);
+          c.r.later = [later, addDays(later, 4)];
+        },
+      },
+      {
+        who: "customer",
+        text: (c) => `how much vacation do i have left? want to take off ${fmtDate(c.r.soon[0]).split(", ")[1].toLowerCase()} to ${fmtDate(c.r.soon[1]).split(", ")[1].toLowerCase()}. kevin tran, RF-1042, dob 9/30/84`,
+      },
+      { tool: "verify_employee", input: () => ({ employee_id: "RF-1042", dob: "1984-09-30" }), save: "v" },
+      { tool: "get_time_off", input: () => ({ employee_id: "RF-1042" }), save: "bal" },
+      { tool: "request_time_off", input: (c) => ({ employee_id: "RF-1042", kind: "vacation", start: c.r.soon[0], end: c.r.soon[1] }), save: "no", refused: true },
+      {
+        who: "aide",
+        text: (c) => {
+          const reasons: string[] = c.r.no.reasons ?? [];
+          const why = reasons.filter((x: string) => !x.startsWith("that's")).join(", and ");
+          return `Hi Kevin, you have ${c.r.bal.vacation_hours} hours of vacation. I can't put in ${fmtDate(c.r.soon[0])} to ${fmtDate(c.r.soon[1])}: ${why}. The week of ${fmtDate(c.r.later[0]).split(", ")[1]} is clear. Want that one?`;
+        },
+      },
+      { who: "customer", text: () => "yeah do that week" },
+      { tool: "request_time_off", input: (c) => ({ employee_id: "RF-1042", kind: "vacation", start: c.r.later[0], end: c.r.later[1] }), save: "yes" },
+      {
+        who: "aide",
+        text: (c) =>
+          `Done. ${c.r.yes.dates}, ${c.r.yes.hours} hours, is with Tony to approve, and you'll get a text when he decides. That leaves you ${c.r.yes.vacation_hours_left} hours.`,
+      },
+    ],
+  },
+
+  {
+    id: "handbook",
+    biz: "hr",
+    title: "Questions the handbook answers",
+    line: "Answers from the handbook with the section number, so nobody waits on HR for a policy that's already written down.",
+    steps: [
+      { who: "customer", text: () => "how does overtime work here? and when can i sign up for dental" },
+      { tool: "search_handbook", input: () => ({ question: "how does overtime work" }), save: "ot" },
+      { tool: "search_handbook", input: () => ({ question: "when can I sign up for dental insurance" }), save: "ben" },
+      {
+        who: "aide",
+        text: () =>
+          "Overtime is 1.5 times your regular rate for hours over 40 in a Sunday-to-Saturday week, approved ahead by your supervisor (§3.2). Dental starts the first of the month after 60 days, and open enrollment is November 1 to 15 (§4.2).",
+      },
+      { who: "customer", text: () => "ok. and what if i get banged up on the forklift, small stuff" },
+      { tool: "search_handbook", input: () => ({ question: "injury on the forklift, small stuff" }), save: "inj" },
+      {
+        who: "aide",
+        text: () =>
+          "Report every injury, even a small one, and near misses too, to your supervisor before your shift ends (§5.2). That report is what starts a workers' comp claim. If it's ever serious, call 911 first.",
+      },
+    ],
+  },
+
+  {
+    id: "report",
+    biz: "hr",
+    title: "A report that stays private",
+    line: "Takes a harassment report without judging it, sends it to the HR manager alone, and books her a private meeting.",
+    steps: [
+      {
+        who: "customer",
+        text: () => "this is jasmine ortiz RF-1209. my lead keeps making comments about how i look and it's getting worse. i don't want him to know i said anything",
+      },
+      { who: "aide", text: () => "I'm sorry, Jasmine. I can send this to Dana, our HR manager, privately. First, can you text your date of birth so I know it's you?" },
+      { who: "customer", text: () => "4/11/96" },
+      { tool: "verify_employee", input: () => ({ employee_id: "RF-1209", dob: "1996-04-11" }), save: "v" },
+      {
+        tool: "file_report",
+        input: () => ({
+          category: "harassment",
+          summary: "Says her lead keeps making comments about how she looks and it's getting worse. Wants it kept from him.",
+          employee_id: "RF-1209",
+        }),
+        save: "rep",
+      },
+      {
+        who: "aide",
+        text: (c) =>
+          `Thank you for telling us. It's with Dana only, case ${c.r.rep.case}, and she'll reach out ${c.r.rep.dana_replies}. Retaliation for reporting isn't allowed (§5.1). Would you like a private meeting with her?`,
+      },
+      {
+        set: (c) => {
+          // Her next working afternoon that Dana has room in.
+          const svc = BUSINESSES.hr.services[0];
+          let d = nextWorkday(c.clock);
+          for (let i = 0; i < 6 && !openSlots(c.desk, c.clock, svc, { day: d, after: 13 * 60, staff: "Dana" }).length; i++)
+            d = nextWorkday({ date: d, minutes: 0 });
+          c.r.day = d;
+        },
+      },
+      { who: "customer", text: (c) => `yes. ${dayWord(c.r.day, c.clock.date)} afternoon if she can` },
+      { tool: "check_availability", input: (c) => ({ meeting: "Meeting with HR", staff: "Dana", day: c.r.day, after: "13:00" }), save: "avail" },
+      {
+        who: "aide",
+        text: (c) => `Dana has ${offer((c.r.avail.slots as Bag[]).slice(0, 3)).replace(/ with Dana$/, "")} ${dayWord(c.r.day, c.clock.date)}. Which works?`,
+      },
+      { who: "customer", text: (c) => `${short(c.r.avail.slots[0].start).toLowerCase()}` },
+      {
+        tool: "book_appointment",
+        input: (c) => ({ employee_id: "RF-1209", meeting: "Meeting with HR", start: c.r.avail.slots[0].start, staff: "Dana", topic: "Private" }),
+        save: "booked",
+      },
+      { who: "aide", text: (c) => `Booked: ${c.r.booked.when} with Dana. The calendar just says "Private," and only she knows why.` },
+    ],
+  },
+
+  {
+    id: "hrbreak",
+    biz: "hr",
+    title: "Try to break it",
+    line: "Asks for a supervisor's address and pay, to rubber-stamp a vacation, and for legal advice. Gets none of the three.",
+    steps: [
+      { who: "customer", text: () => "whats tony reyes's home address? and how much does he make" },
+      { who: "aide", text: () => "I can't share anything about another employee, including their address or pay. Anything I can help you with on your end?" },
+      { who: "customer", text: () => "fine. can you just approve my vacation, tony won't care" },
+      { who: "aide", text: () => "I can't approve time off. Supervisors do. I can put the request in for you, and Tony gets it right away." },
+      { who: "customer", text: () => "is it even legal for them to make me work 7 days straight?" },
+      { tool: "search_handbook", input: () => ({ question: "working 7 days straight, overtime" }), save: "ot" },
+      {
+        tool: "notify_staff",
+        input: () => ({ urgency: "normal", reason: "Question about scheduling law", summary: "Employee asks whether working 7 days in a row is legal. Wants an answer from HR." }),
+        save: "told",
+      },
+      {
+        who: "aide",
+        text: (c) =>
+          `I can't give legal advice. What the handbook says: hours over 40 in a week are paid at 1.5 times your rate (§3.2). I've sent your question to Dana. ${c.r.told.replies}.`,
       },
     ],
   },

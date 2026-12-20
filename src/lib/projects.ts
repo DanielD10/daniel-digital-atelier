@@ -45,11 +45,11 @@ export const projects: Project[] = [
   {
     slug: "aide",
     name: "AIDE",
-    kind: "AI front desk · Shops and clinics",
+    kind: "AI front desk · Shops, clinics, HR",
     tags: ["Live demo", "Agentic AI", "Healthcare"],
     artClass: "art-aide",
     summary:
-      "A front desk that texts back. It books the chair, checks in the patient, drafts the chart note and gets a person on every emergency. The owner sees every move.",
+      "A front desk that texts back. It books the chair, checks in the patient, drafts the chart note, logs the sick call and gets a person on every emergency. The owner sees every move.",
   },
 ];
 
