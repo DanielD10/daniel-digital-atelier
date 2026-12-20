@@ -25,12 +25,14 @@ export type Ctx = { clock: Clock; desk: Desk; r: Bag };
 export type Step =
   | { who: "customer" | "aide"; text: (c: Ctx) => string }
   | { tool: ToolName; input: (c: Ctx) => Record<string, unknown>; save?: string; /** A refusal the scene is there to show. */ refused?: true }
-  | { set: (c: Ctx) => void };
+  | { set: (c: Ctx) => void }
+  /** A line across the phone: time passing, or a different customer. */
+  | { note: (c: Ctx) => string };
 
 export type Scene = { id: string; biz: BizId; title: string; line: string; steps: Step[] };
 
 export type SceneEvent =
-  | { kind: "customer" | "aide"; text: string }
+  | { kind: "customer" | "aide" | "note"; text: string }
   | { kind: "tool"; name: ToolName; input: Record<string, unknown>; ok: boolean; summary: string; desk: Desk; planned?: boolean }
   | { kind: "confirm"; text: string };
 
@@ -662,6 +664,74 @@ SCENES.push(
   },
 );
 
+/* ═════════════════════════ the waitlist ═════════════════════════ */
+
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const said = (m: number) => fmtTime(m).replace(":00", "");
+
+SCENES.splice(2, 0, {
+  id: "waitlist",
+  biz: "barber",
+  title: "A cancellation that fills itself",
+  line: "Puts her on the waitlist for the one time she can do. When that time is cancelled, it books her and texts her before Marco looks up.",
+  steps: [
+    {
+      set: (c) => {
+        /* A real booking, tomorrow or after, long enough for a fade,
+           that its customer will cancel in the second half. */
+        const now = c.clock.date;
+        for (let i = 1; i < 10 && !c.r.x; i++) {
+          const day = addDays(now, i);
+          const pick = c.desk.bookings
+            .filter((x) => x.status === "booked" && x.source !== "aide" && x.minutes >= 45 && x.start.startsWith(day) && parseStamp(x.start)!.minutes >= 12 * 60)
+            .sort((p, q) => (p.start < q.start ? -1 : 1))[0];
+          if (pick) {
+            c.r.x = { ...pick };
+            c.r.day = day;
+            c.r.time = parseStamp(pick.start)!.minutes;
+          }
+        }
+      },
+    },
+    {
+      who: "customer",
+      text: (c) => `any chance of a skin fade with ${c.r.x.staff.toLowerCase()} ${dayWord(c.r.day, c.clock.date)} at ${said(c.r.time).toLowerCase()}? it's the only time i can do. priya, 210-555-0162`,
+    },
+    { tool: "check_availability", input: (c) => ({ service: "Skin fade", day: c.r.day, after: hhmm(c.r.time), staff: c.r.x.staff }), save: "avail" },
+    {
+      who: "aide",
+      text: (c) => {
+        const next: Bag | undefined = c.r.avail.slots?.[0];
+        const closest = next ? `The closest ${c.r.x.staff} has that day is ${short(next.start)}.` : `${c.r.x.staff} is full after that.`;
+        return `Hi Priya, ${said(c.r.time)} is taken with ${c.r.x.staff}. ${closest} Or I can put you on the waitlist for ${said(c.r.time)} and book you automatically if it opens. Want that?`;
+      },
+    },
+    { who: "customer", text: () => "waitlist please" },
+    {
+      tool: "join_waitlist",
+      input: (c) => ({ service: "Skin fade", day: c.r.day, from: hhmm(c.r.time), to: hhmm(c.r.time), staff: c.r.x.staff, name: "Priya", phone: "210-555-0162" }),
+      save: "wl",
+    },
+    {
+      who: "aide",
+      text: (c) => `Done. You're on the list for ${said(c.r.time)} ${dayWord(c.r.day, c.clock.date)} with ${c.r.x.staff}. If it opens, I'll book you and text you. Nothing else to do.`,
+    },
+    { note: () => "Later · a different customer" },
+    {
+      who: "customer",
+      text: (c) => `hey it's ${c.r.x.name.toLowerCase()}. can't make my ${said(c.r.time).toLowerCase()} ${dayWord(c.r.day, c.clock.date)} with ${c.r.x.staff.toLowerCase()} anymore, can you cancel it`,
+    },
+    // The number they're texting from is how the desk finds them.
+    { tool: "find_bookings", input: (c) => ({ phone: c.r.x.phone }), save: "found" },
+    { tool: "cancel_booking", input: (c) => ({ booking_id: c.r.x.id }), save: "cx" },
+    {
+      who: "aide",
+      text: (c) =>
+        `Done, ${c.r.x.name}, your ${said(c.r.time)} ${dayWord(c.r.day, c.clock.date)} is cancelled.${c.r.cx.fee ? " Since it's inside 24 hours, there's a $15 late-change fee." : ""} Text anytime to rebook.`,
+    },
+  ],
+});
+
 export const scenesFor = (biz: BizId) => SCENES.filter((s) => s.biz === biz);
 
 /**
@@ -673,6 +743,10 @@ export function* runScene(scene: Scene, clock: Clock, desk0: Desk): Generator<Sc
   for (const st of scene.steps) {
     if ("set" in st) {
       st.set(c);
+      continue;
+    }
+    if ("note" in st) {
+      yield { kind: "note", text: st.note(c) };
       continue;
     }
     if ("tool" in st) {

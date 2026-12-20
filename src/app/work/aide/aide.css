@@ -314,6 +314,19 @@
   text-transform: uppercase;
   color: var(--aide-ok);
 }
+.aide-msg-divider { align-self: stretch; max-width: none; margin: 10px 0 4px; }
+.aide-msg-divider p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--aide-faint);
+}
+.aide-msg-divider p::before,
+.aide-msg-divider p::after { content: ""; flex: 1; height: 1px; background: var(--aide-line-2); }
 .aide-msg-note { align-self: center; max-width: 92%; }
 .aide-msg-note p {
   text-align: center;
@@ -507,6 +520,22 @@
   0% { color: var(--aide-signal); transform: translateY(3px); }
   100% { color: var(--aide-text); transform: none; }
 }
+
+/* The morning summary: what AIDE handled while the doors were shut. */
+.aide-digest {
+  margin: 0 0 16px;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--aide-line-2);
+  border-radius: var(--aide-r);
+  background: linear-gradient(180deg, rgba(114, 187, 255, 0.06), rgba(114, 187, 255, 0.015));
+}
+.aide-digest-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 0 0 8px; }
+.aide-digest-title { font-size: 9.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--aide-signal); }
+.aide-digest-sum { font-size: 11.5px; color: var(--aide-dim); }
+.aide-digest ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.aide-digest li { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 10px; font-size: 12.5px; line-height: 1.5; color: var(--aide-text); }
+.aide-digest time { font-family: var(--aide-mono); font-size: 11px; color: var(--aide-faint); padding-top: 1px; }
+.aide-digest-more { margin: 6px 0 0 76px; font-size: 11px; color: var(--aide-faint); }
 
 .aide-alerts {
   list-style: none;
@@ -1072,6 +1101,8 @@
   .aide-kpi { margin-left: 0; text-align: left; min-width: 0; }
   .aide-board-head { flex-direction: column; }
   .aide-trace li { grid-template-columns: 1fr; gap: 0; }
+  .aide-digest li { grid-template-columns: 58px minmax(0, 1fr); gap: 8px; }
+  .aide-digest-more { margin-left: 66px; }
   .aide-visits .aide-row { grid-template-columns: 96px minmax(0, 1fr) auto; }
   .cd-visit, .cd-draft { padding: 14px; }
   .cd-checks li { grid-template-columns: 16px minmax(0, 1fr); }

@@ -28,6 +28,8 @@ export type Booking = {
   patientId?: string;
   /** Why they're coming in, in their words. */
   reason?: string;
+  /** When AIDE made it, for the morning summary. */
+  made?: string;
 };
 
 export type OrderLine = { item: string; size?: string; options: string[]; qty: number; each: number };
@@ -43,6 +45,8 @@ export type Order = {
   ready: string;
   status: "queued" | "picked up";
   source: Source;
+  /** When AIDE took it. */
+  made?: string;
 };
 
 export type Lead = {
@@ -172,6 +176,30 @@ export type HrState = {
   misses?: number;
 };
 
+/** Someone waiting for a time that's full. When one opens that fits, AIDE books them and texts them, on its own. */
+export type Wait = {
+  id: string;
+  service: string;
+  day: string;
+  /** The window of start times they can do, minutes since midnight. */
+  from: number;
+  to: number;
+  staff?: string;
+  name: string;
+  phone: string;
+  patientId?: string;
+  at: string;
+  status: "waiting" | "booked";
+  booking?: string;
+  source: Source;
+};
+
+/** A text AIDE sent without anyone asking it to: a waitlist booking, say. */
+export type Outgoing = { id: string; to: string; text: string; at: string; why: string };
+
+/** Something handled that left no other mark on the board: a question answered, say. For the morning summary. */
+export type LogLine = { at: string; text: string };
+
 export type Desk = {
   biz: BizId;
   bookings: Booking[];
@@ -181,6 +209,9 @@ export type Desk = {
   seq: number;
   clinic?: ClinicState;
   hr?: HrState;
+  waitlist?: Wait[];
+  outbox?: Outgoing[];
+  log?: LogLine[];
 };
 
 export type ToolName =
@@ -203,7 +234,8 @@ export type ToolName =
   | "request_time_off"
   | "search_handbook"
   | "request_shift_swap"
-  | "file_report";
+  | "file_report"
+  | "join_waitlist";
 
 export type ToolOutcome = {
   desk: Desk;
@@ -364,6 +396,104 @@ export function openSlots(
   // Spread across the day rather than six slots fifteen minutes apart.
   const stride = found.length / limit;
   return Array.from({ length: limit }, (_, i) => found[Math.floor(i * stride)]);
+}
+
+/* ═════════════════════════ the night ═════════════════════════ */
+
+export function plusMinutes(c: Clock, m: number): Clock {
+  const total = c.minutes + m;
+  const days = Math.floor(total / 1440);
+  return { date: addDays(c.date, days), minutes: ((total % 1440) + 1440) % 1440 };
+}
+
+/**
+ * The stretch the business was last shut: from its last closing to its
+ * opening this morning if it's open now, or to now if it's still shut.
+ * Whatever AIDE did in it is the morning summary.
+ */
+export function nightWindow(b: Business, clock: Clock): { from: Clock; to: Clock; open: boolean } | null {
+  let last: Clock | null = null;
+  for (let i = 0; i < 8 && !last; i++) {
+    const d = addDays(clock.date, -i);
+    const h = hoursOn(b, d);
+    if (!h || (i === 0 && clock.minutes < h[1])) continue;
+    last = { date: d, minutes: h[1] };
+  }
+  if (!last) return null;
+  if (isOpen(b, clock)) return { from: last, to: { date: clock.date, minutes: hoursOn(b, clock.date)![0] }, open: true };
+  return { from: last, to: clock, open: false };
+}
+
+/** Moments spread through the night, for the work seeded into it. Only ones that have happened. */
+export function nightMoments(b: Business, clock: Clock, n: number): string[] {
+  const w = nightWindow(b, clock);
+  if (!w) return [];
+  const span = minutesUntil(w.from, w.to);
+  if (span < 40) return [];
+  const out: string[] = [];
+  for (const f of [0.12, 0.34, 0.58, 0.83].slice(0, n)) {
+    const c = plusMinutes(w.from, Math.round(span * f));
+    if (minutesUntil(clock, c) < 0) out.push(stamp(c.date, c.minutes));
+  }
+  return out;
+}
+
+/* ═════════════════════════ the waitlist ═════════════════════════ */
+
+/**
+ * A time just came free. The first person waiting whose window it
+ * fits gets it: booked, and texted, with no one at the shop lifting a
+ * finger. Returns what happened, for the log; the customer who freed
+ * the slot is never told who got it.
+ */
+export function fillFromWaitlist(
+  desk: Desk,
+  clock: Clock,
+  start: Clock,
+  staff: string,
+  text: (w: Wait, x: Booking) => string,
+): { wait: Wait; booking: Booking } | null {
+  const b = BUSINESSES[desk.biz];
+  const now = stamp(clock.date, clock.minutes);
+  for (const w of desk.waitlist ?? []) {
+    if (w.status !== "waiting" || w.day !== start.date) continue;
+    if (start.minutes < w.from || start.minutes > w.to) continue;
+    if (w.staff && w.staff !== staff) continue;
+    const svc = b.services.find((s) => s.name === w.service);
+    if (!svc || (svc.staff && !svc.staff.includes(staff))) continue;
+    if (slotProblem(b, desk, clock, start, svc.minutes, staff)) continue;
+    const x: Booking = {
+      id: nextId(desk, "B"),
+      service: svc.name,
+      start: stamp(start.date, start.minutes),
+      minutes: svc.minutes,
+      staff,
+      name: w.name,
+      phone: w.phone,
+      price: svc.price,
+      status: "booked",
+      source: "aide",
+      made: now,
+      ...(w.patientId ? { patientId: w.patientId, reason: "From the waitlist" } : {}),
+    };
+    desk.bookings.push(x);
+    w.status = "booked";
+    w.booking = x.id;
+    (desk.outbox ??= []).push({ id: nextId(desk, "M"), to: w.name, text: text(w, x), at: now, why: "Waitlist" });
+    return { wait: w, booking: x };
+  }
+  return null;
+}
+
+/** The checks every desk's join_waitlist shares. A string is the reason it can't. */
+export function waitProblem(b: Business, clock: Clock, svc: Service, day: string, from: number | null, to: number | null): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return "day must be YYYY-MM-DD.";
+  if (day < clock.date || day > addDays(clock.date, 30)) return "The waitlist covers the next 30 days.";
+  const h = hoursOn(b, day);
+  if (!h) return `${b.short} is closed on ${fmtDate(day)}.`;
+  if (from == null || to == null || to < from) return "from and to are HH:MM, from no later than to.";
+  if (to < h[0] || from + svc.minutes > h[1]) return `That window is outside opening hours (${fmtTime(h[0])} to ${fmtTime(h[1])}).`;
+  return null;
 }
 
 /* ═════════════════════════ seeding ═════════════════════════ */

@@ -2,6 +2,9 @@ import { BUSINESSES, money, type Service } from "./businesses";
 import {
   conflicts,
   fail,
+  fillFromWaitlist,
+  nightMoments,
+  waitProblem,
   fmtPhone,
   hoursOn,
   isOpen,
@@ -24,6 +27,7 @@ import {
   type Schema,
   type ToolName,
   type ToolOutcome,
+  type Wait,
 } from "./core";
 import { addDays, fmtDate, fmtDay, fmtTime, fmtWhen, parseHHMM, parseStamp, stamp, weekday, type Clock } from "./time";
 
@@ -325,6 +329,44 @@ export function seedClinic(desk: Desk, clock: Clock) {
     status: "with nurse",
     source: "phone",
   });
+
+  /* And what AIDE did overnight, for the morning summary: a refill sent
+     on, a visit booked into a real gap, a question answered. */
+  const night = nightMoments(B, clock, 3);
+  const q = fillers.filter((x) => x.meds.length && x.id !== p.id)[1];
+  if (night[0] && q?.meds.length) {
+    state.refills.push({
+        id: `RX${desk.seq++}`,
+        patientId: q.id,
+        patient: boardName(q),
+        medication: q.meds[0],
+        pharmacy: "Walgreens, Culebra Rd",
+        onFile: true,
+        at: night[0],
+        status: "with nurse",
+        source: "aide",
+      });
+  }
+  const who = fillers[(r() * fillers.length) | 0];
+  const followUp = B.services.find((s) => s.name === "Follow-up visit")!;
+  const slot = night[1] ? openSlots(desk, parseStamp(night[1])!, followUp, {}, 12)[4] : undefined;
+  if (slot && who)
+    desk.bookings.push({
+      id: `B${desk.seq++}`,
+      service: followUp.name,
+      start: slot.start,
+      minutes: followUp.minutes,
+      staff: slot.staff,
+      name: boardName(who),
+      phone: who.phone,
+      price: followUp.price,
+      status: "booked",
+      source: "aide",
+      patientId: who.id,
+      reason: "Blood pressure recheck",
+      made: night[1],
+    });
+  if (night[2]) (desk.log ??= []).push({ at: night[2], text: "Answered “do you take Humana?”: yes, in network." });
 }
 
 /* ═════════════════════════ the tools ═════════════════════════ */
@@ -339,6 +381,7 @@ export const CLINIC_TOOLS: ToolName[] = [
   "change_booking",
   "cancel_booking",
   "request_refill",
+  "join_waitlist",
   "notify_staff",
 ];
 
@@ -434,6 +477,23 @@ export const CLINIC_SCHEMAS: Partial<Record<ToolName, Schema>> = {
     description: "Cancel a verified patient's appointment.",
     input_schema: { type: "object", properties: { booking_id: { type: "string" } }, required: ["booking_id"] },
   },
+  join_waitlist: {
+    name: "join_waitlist",
+    description:
+      "For a verified patient when nothing open suits them: wait for a day and a window of start times. If a visit in that window is cancelled or moved, AIDE books them into it and texts them, in their language. Refuses if a time in the window is already open: book that instead.",
+    input_schema: {
+      type: "object",
+      properties: {
+        patient_id: { type: "string" },
+        visit_type: { type: "string" },
+        day: { type: "string", description: "YYYY-MM-DD." },
+        from: { type: "string", description: "Earliest start, HH:MM in 24-hour time." },
+        to: { type: "string", description: "Latest start, HH:MM." },
+        provider: { type: "string" },
+      },
+      required: ["patient_id", "visit_type", "day", "from", "to"],
+    },
+  },
   request_refill: {
     name: "request_refill",
     description:
@@ -499,6 +559,16 @@ function confirmText(p: Patient, verb: "booked" | "moved" | "cancelled", svc: Se
   if (verb === "cancelled") return `${B.short}: Cancelled — ${svc.name}, ${fmtDate(start.date)} at ${fmtTime(start.minutes)}.`;
   return `${B.short}: ${verb === "moved" ? "Moved" : "Confirmed"} — ${svc.name}, ${fmtDate(start.date)} at ${fmtTime(start.minutes)} with ${provider}. Arrive ${first ? 20 : 15} minutes early with ID and insurance card. Reply C to cancel.`;
 }
+
+/** What a waitlisted patient is texted when a cancellation becomes their visit, in their language. */
+const waitText = (desk: Desk) => (w: Wait, x: Booking) => {
+  const p = desk.clinic!.patients.find((y) => y.id === w.patientId);
+  const svc = B.services.find((s) => s.name === x.service)!;
+  const s = parseStamp(x.start)!;
+  if (p?.lang === "es")
+    return `${B.short}: Se abrió un espacio y ya tiene cita: ${svc.es ?? svc.name.toLowerCase()}, ${fechaEs(s.date)} ${aLas(s.minutes)} ${horaEs(s.minutes)} con ${esProvider(x.staff)}. Responda C para cancelar.`;
+  return `${B.short}: A time opened up, so you're booked: ${svc.name.toLowerCase()}, ${fmtDate(s.date)} at ${fmtTime(s.minutes)} with ${x.staff}. Reply C to cancel.`;
+};
 
 export function runClinicTool(desk: Desk, name: string, a: Record<string, unknown>, clock: Clock): ToolOutcome {
   const c = desk.clinic!;
@@ -677,6 +747,7 @@ export function runClinicTool(desk: Desk, name: string, a: Record<string, unknow
         source: "aide",
         patientId: p.id,
         reason,
+        made: stamp(clock.date, clock.minutes),
       };
       desk.bookings.push(x);
       if (!p.pcp && svc.name === "New patient visit") p.pcp = doc;
@@ -715,11 +786,12 @@ export function runClinicTool(desk: Desk, name: string, a: Record<string, unknow
         x.status = "cancelled";
         x.source = "aide";
         const late = minutesUntil(clock, was) < 24 * 60;
+        const filled = fillFromWaitlist(desk, clock, was, x.staff, waitText(desk));
         return {
           desk,
           ok: true,
           result: { ok: true, cancelled: visitView(x, clock), ...(late ? { note: "Inside 24 hours. No fee for this demo practice, but ask them to give more notice next time." } : {}) },
-          summary: `cancel_booking ${x.id} ${x.service} ${fmtWhen(x.start, clock.date)}`,
+          summary: `cancel_booking ${x.id} ${x.service} ${fmtWhen(x.start, clock.date)}${filled ? ` · slot → ${filled.wait.name} from the waitlist, texted` : ""}`,
           confirmation: confirmText(p, "cancelled", svc, was, x.staff),
         };
       }
@@ -731,15 +803,44 @@ export function runClinicTool(desk: Desk, name: string, a: Record<string, unknow
       const why = slotProblem(B, desk, clock, start, svc.minutes, doc, x.id);
       if (why) return fail(desk, `change_booking ${x.id} — refused`, why);
       const before = fmtWhen(x.start, clock.date);
+      const wasStaff = x.staff;
       x.start = stamp(start.date, start.minutes);
       x.staff = doc;
       x.source = "aide";
+      const moved = was.date !== start.date || was.minutes !== start.minutes || wasStaff !== doc;
+      const filled = moved ? fillFromWaitlist(desk, clock, was, wasStaff, waitText(desk)) : null;
       return {
         desk,
         ok: true,
         result: { ok: true, ...visitView(x, clock) },
-        summary: `change_booking ${x.id}: ${before} → ${fmtWhen(x.start, clock.date)} with ${doc}`,
+        summary: `change_booking ${x.id}: ${before} → ${fmtWhen(x.start, clock.date)} with ${doc}${filled ? ` · old time → ${filled.wait.name} from the waitlist` : ""}`,
         confirmation: confirmText(p, "moved", svc, start, doc),
+      };
+    }
+
+    case "join_waitlist": {
+      const p = gate(desk, a.patient_id);
+      if (typeof p === "string") return fail(desk, "join_waitlist — patient not verified", p);
+      const svc = findVisit(a.visit_type);
+      if (!svc) return fail(desk, "join_waitlist — unknown visit type", `Visit types: ${VISITS}.`);
+      const day = str(a.day, 10);
+      const from = parseHHMM(a.from);
+      const to = a.to ? parseHHMM(a.to) : from;
+      const why = waitProblem(B, clock, svc, day, from, to);
+      if (why) return fail(desk, "join_waitlist — refused", why);
+      const provider = a.provider ? findProvider(a.provider) : null;
+      if (a.provider && !provider) return fail(desk, "join_waitlist — unknown provider", `Providers: ${B.staff.join(", ")}.`);
+      const open = openSlots(desk, clock, svc, { day, after: from, staff: provider }, 60).filter((s) => parseStamp(s.start)!.minutes <= to!);
+      if (open.length) return fail(desk, "join_waitlist — there's an opening", `${fmtTime(parseStamp(open[0].start)!.minutes)} with ${open[0].staff} is open in that window. Offer it instead.`);
+      const list = (desk.waitlist ??= []);
+      if (list.some((w) => w.status === "waiting" && w.patientId === p.id && w.day === day)) return fail(desk, "join_waitlist — already on it", "They're already waiting for that day.");
+      const w: Wait = { id: nextId(desk, "W"), service: svc.name, day, from: from!, to: to!, ...(provider ? { staff: provider } : {}), name: boardName(p), phone: p.phone, patientId: p.id, at: stamp(clock.date, clock.minutes), status: "waiting", source: "aide" };
+      list.push(w);
+      return {
+        desk,
+        ok: true,
+        result: { ok: true, waitlist_id: w.id, note: "If a time in that window opens, they're booked and texted automatically." },
+        summary: `join_waitlist ${svc.name} ${fmtDate(day)} ${fmtTime(w.from)}–${fmtTime(w.to)} for ${boardName(p)}`,
       };
     }
 

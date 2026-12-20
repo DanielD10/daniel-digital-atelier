@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BIZ_IDS, BUSINESSES, cents, money, type BizId } from "@/lib/aide/businesses";
 import { fmtPhone, isOpen, nextOpenDay, nextOpening, orderText, seedDesk, type Desk } from "@/lib/aide/desk";
 import { fmtPatientPhone } from "@/lib/aide/clinic";
+import { digest } from "@/lib/aide/digest";
 import { runScene, scenesFor, type Scene } from "@/lib/aide/scenes";
 import { clockNow, fmtDate, fmtDay, fmtTime, parseStamp, stamp, weekday, type Clock } from "@/lib/aide/time";
 
@@ -17,7 +18,7 @@ import { clockNow, fmtDate, fmtDay, fmtTime, parseStamp, stamp, weekday, type Cl
  * proves the chair is actually booked.
  */
 
-type Msg = { id: number; from: "customer" | "aide" | "system" | "note"; text: string };
+type Msg = { id: number; from: "customer" | "aide" | "system" | "note" | "divider"; text: string };
 type Trace = { id: number; at: string; tool: string; ok: boolean; summary: string };
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -204,6 +205,11 @@ export default function AideStage() {
           setTyping(false);
           push("aide", ev.text);
           await wait(quick ? 150 : 900);
+        } else if (ev.kind === "note") {
+          setWorking(null);
+          await wait(quick ? 80 : 900);
+          push("divider", ev.text);
+          await wait(quick ? 80 : 900);
         } else {
           await wait(quick ? 80 : 450);
           push("system", ev.text);
@@ -458,6 +464,7 @@ function Board({ desk, clock }: { desk: Desk; clock: Clock }) {
   const open = isOpen(b, clock);
   const next = open ? null : nextOpening(b, clock);
   const alerts = [...desk.alerts].reverse();
+  const dg = useMemo(() => digest(desk, clock), [desk, clock]);
 
   const kpi = useMemo(() => {
     if (desk.biz === "coffee") {
@@ -538,6 +545,27 @@ function Board({ desk, clock }: { desk: Desk; clock: Clock }) {
         </div>
       </header>
 
+      {dg && dg.lines.length > 0 && (
+        <section className="aide-digest" aria-label="Morning summary">
+          <p className="aide-digest-head">
+            <span className="aide-digest-title">{dg.title}</span>
+            <span className="aide-digest-sum">
+              AIDE handled {dg.lines.length}
+              {dg.value ? ` · ${dg.value} ${desk.biz === "coffee" ? "rung up" : "booked"}` : ""}
+            </span>
+          </p>
+          <ol>
+            {dg.lines.slice(-4).map((l, i) => (
+              <li key={`${l.at}-${i}`}>
+                <time>{fmtTime(parseStamp(l.at)!.minutes)}</time>
+                <span>{l.text}</span>
+              </li>
+            ))}
+          </ol>
+          {dg.lines.length > 4 && <p className="aide-digest-more">and {dg.lines.length - 4} earlier</p>}
+        </section>
+      )}
+
       {alerts.length > 0 && (
         <ul className="aide-alerts">
           {alerts.map((a) => (
@@ -556,6 +584,7 @@ function Board({ desk, clock }: { desk: Desk; clock: Clock }) {
 
       {desk.biz === "barber" && <Book desk={desk} clock={clock} />}
       {desk.biz === "clinic" && <Practice desk={desk} clock={clock} />}
+      {(desk.biz === "barber" || desk.biz === "clinic") && <Waiting desk={desk} />}
       {desk.biz === "hr" && <People desk={desk} clock={clock} />}
       {desk.biz === "coffee" && <Queue desk={desk} clock={clock} />}
       {desk.biz === "roofing" && <Jobs desk={desk} clock={clock} />}
@@ -902,6 +931,53 @@ function People({ desk, clock }: { desk: Desk; clock: Clock }) {
                 {x.staff} <em>{x.source === "aide" ? x.reason : x.service}</em>
               </span>
               {x.source === "aide" ? <Tag /> : <span className="aide-src">{x.source}</span>}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+/** The waitlist, and the texts AIDE sent without anyone asking it to. */
+function Waiting({ desk }: { desk: Desk }) {
+  const list = desk.waitlist ?? [];
+  const out = [...(desk.outbox ?? [])].reverse();
+  if (!list.length && !out.length) return null;
+  return (
+    <div className="aide-clinic aide-auto">
+      <div>
+        <p className="aide-sub aide-sub-gap">Waitlist</p>
+        <ol className="aide-leads">
+          {list.map((w) => (
+            <li key={`${w.id}-${w.status}`} className={`aide-lead${w.status === "booked" ? " is-aide" : ""}`}>
+              <div className="aide-order-top">
+                <span className="aide-order-id">{w.id}</span>
+                <span className="aide-order-name">{w.name}</span>
+                {w.status === "booked" ? <Tag /> : <span className="aide-src">waiting</span>}
+              </div>
+              <p className="aide-order-items">
+                {SHORT_SERVICE[w.service] ?? w.service} · {fmtDate(w.day)}, {fmtTime(w.from)}
+                {w.to !== w.from ? `–${fmtTime(w.to)}` : ""}
+                {w.staff ? ` · ${w.staff}` : ""}
+              </p>
+              {w.status === "booked" && <p className="aide-order-note">A cancellation opened it. Booked and texted.</p>}
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div>
+        <p className="aide-sub aide-sub-gap">Texted on its own</p>
+        <ol className="aide-leads">
+          {out.length === 0 && <li className="aide-row-empty">Nothing yet.</li>}
+          {out.map((m) => (
+            <li key={m.id} className="aide-lead is-aide">
+              <div className="aide-order-top">
+                <span className="aide-order-id">{fmtTime(parseStamp(m.at)!.minutes)}</span>
+                <span className="aide-order-name">To {m.to}</span>
+                <Tag />
+              </div>
+              <p className="aide-order-items">{m.text}</p>
             </li>
           ))}
         </ol>

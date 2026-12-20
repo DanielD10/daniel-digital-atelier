@@ -2,6 +2,7 @@ import { BUSINESSES, type Service } from "./businesses";
 import {
   conflicts,
   fail,
+  nightMoments,
   hoursOn,
   isOpen,
   match,
@@ -71,7 +72,7 @@ export const HANDBOOK: Section[] = [
     id: "2.3",
     title: "Holidays",
     text: "Paid holidays are New Year's Day, Memorial Day, Independence Day, Labor Day, Thanksgiving and the day after, Christmas Eve and Christmas Day. Hourly employees who work a holiday get holiday pay plus time and a half for the hours worked.",
-    keys: ["holiday", "christmas", "thanksgiving", "new year", "memorial day", "labor day", "fourth of july", "july 4"],
+    keys: ["holiday", "holidays", "paid holiday", "christmas", "christmas eve", "thanksgiving", "new year", "memorial day", "labor day", "fourth of july", "july 4"],
   },
   {
     id: "2.4",
@@ -101,7 +102,7 @@ export const HANDBOOK: Section[] = [
     id: "4.1",
     title: "Pay",
     text: "Payday is every other Friday, by direct deposit. Pay stubs and W-2s are in the payroll app. If your pay looks wrong, tell HR within 30 days; it's fixed on the next paycheck, or within two business days if it's more than $100.",
-    keys: ["pay", "paycheck", "payday", "paid", "direct deposit", "stub", "w-2", "w2", "short", "check"],
+    keys: ["pay", "paycheck", "payday", "direct deposit", "stub", "w-2", "w2", "short", "check"],
   },
   {
     id: "4.2",
@@ -273,13 +274,20 @@ export function seedHr(desk: Desk, clock: Clock) {
   const state: HrState = { employees, requests: [], swaps: [], reports: [], asked: [], verified: [], misses: 0 };
   desk.hr = state;
 
-  // Someone is already out today, and two vacations are waiting on supervisors.
-  const at = stamp(clock.date, Math.min(clock.minutes, 5 * 60 + 10));
+  /* Someone is already out today: called out to this line before dawn
+     if that's happened yet, else by phone. And two vacations are
+     waiting on supervisors. */
   if (isWorkday(clock.date)) {
     const e = employees[4];
-    state.requests.push({ id: `T${desk.seq++}`, empId: e.id, employee: boardName(e), kind: "sick", start: clock.date, end: clock.date, hours: 8, status: "logged", manager: e.manager, at, source: "phone" });
+    const byText = clock.minutes > 4 * 60 + 52;
+    const at = byText ? stamp(clock.date, 4 * 60 + 52) : stamp(addDays(clock.date, -1), 21 * 60 + 15);
+    state.requests.push({ id: `T${desk.seq++}`, empId: e.id, employee: boardName(e), kind: "sick", start: clock.date, end: clock.date, hours: 8, status: "logged", manager: e.manager, at, source: byText ? "aide" : "phone" });
     e.sick -= 8;
   }
+  // Questions answered overnight, straight from the handbook.
+  const night = nightMoments(B, clock, 2);
+  const qs = ["is christmas eve a paid holiday?", "when's the next payday"];
+  night.forEach((t, i) => state.asked.push({ q: qs[i], sections: searchHandbook(qs[i]).map((s) => sec(s.id)), at: t, source: "aide" }));
   for (const [i, wk] of [[6, 4], [9, 6]] as const) {
     const e = employees[i];
     let mon = addDays(clock.date, wk * 7);
@@ -746,6 +754,7 @@ export function runHrTool(desk: Desk, name: string, a: Record<string, unknown>, 
         source: "aide",
         patientId: e.id,
         reason: topic,
+        made: now,
       };
       desk.bookings.push(x);
       return {

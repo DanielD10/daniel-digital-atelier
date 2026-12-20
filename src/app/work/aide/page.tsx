@@ -57,7 +57,8 @@ export default function AidePage() {
             <p>
               Most AI on small-business sites answers questions. That isn&apos;t the job. A front desk books the
               chair, takes the order and gets the owner on the phone when it matters. AIDE does those things through
-              tools, the way a person uses the shop&apos;s calendar.
+              tools, the way a person uses the shop&apos;s calendar. When someone cancels, it fills the time from the
+              waitlist and texts them, without being asked.
             </p>
           </div>
           <div className="aide-thesis-item">
@@ -72,7 +73,8 @@ export default function AidePage() {
             <h3>The owner sees all of it</h3>
             <p>
               The board is the owner&apos;s screen. Everything AIDE books, orders or flags lands there tagged, and the
-              log lists every action in order, refusals included. Nobody has to trust a chatbot. They can check it.
+              log lists every action in order, refusals included. Mornings open on a summary of the night, built from
+              what&apos;s on the board. Nobody has to trust a chatbot. They can check it.
             </p>
           </div>
           <div className="aide-thesis-item">
@@ -101,7 +103,7 @@ export default function AidePage() {
           <div className="aide-notes-grid">
             <section>
               <p className="micro">How it works</p>
-              <h2>A loop and twenty tools.</h2>
+              <h2>A loop and twenty-one tools.</h2>
               <p>
                 Each text goes to Claude with the thread, the shop&apos;s facts and today&apos;s book. Claude either
                 answers or asks for a tool. The tool runs on the server, its result goes back, and the loop repeats

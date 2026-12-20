@@ -4,6 +4,9 @@ import { HR_SCHEMAS, HR_TOOLS, hrNotes, hrReference, runHrTool, sanitizeHr, seed
 import {
   bookingView,
   fail,
+  fillFromWaitlist,
+  nightMoments,
+  waitProblem,
   fmtPhone,
   hoursOn,
   isOpen,
@@ -30,8 +33,9 @@ import {
   type Source,
   type ToolName,
   type ToolOutcome,
+  type Wait,
 } from "./core";
-import { addDays, fmtDate, fmtDay, fmtTime, fmtWhen, parseHHMM, parseStamp, stamp, type Clock } from "./time";
+import { addDays, fmtDate, fmtDay, fmtTime, fmtWhen, parseHHMM, parseStamp, stamp, weekday, type Clock } from "./time";
 
 export * from "./core";
 
@@ -202,7 +206,91 @@ export function seedDesk(biz: BizId, clock: Clock): Desk {
     }
   }
 
+  seedNight(desk, clock, r, person, phone);
   return desk;
+}
+
+/**
+ * What AIDE did while the shop was shut, so the owner's morning summary
+ * has something true in it: real bookings in real gaps, a pre-order,
+ * a question answered. Same seed, so it's the same night on reload.
+ */
+function seedNight(desk: Desk, clock: Clock, r: () => number, person: () => string, phone: () => string) {
+  const b = BUSINESSES[desk.biz];
+  const at = nightMoments(b, clock, 3);
+  const log = (i: number, text: string) => at[i] && (desk.log ??= []).push({ at: at[i], text });
+  const book = (i: number, service: Service, who?: { name: string; phone: string }) => {
+    if (!at[i]) return;
+    const made = parseStamp(at[i])!;
+    const slot = openSlots(desk, made, service, {}, 12)[3 + Math.floor(r() * 6)];
+    if (!slot) return;
+    desk.bookings.push({
+      id: `B${desk.seq++}`,
+      service: service.name,
+      start: slot.start,
+      minutes: service.minutes,
+      staff: slot.staff,
+      name: who?.name ?? person(),
+      phone: who?.phone ?? phone(),
+      price: service.price,
+      status: "booked",
+      source: "aide",
+      made: at[i],
+    });
+  };
+  if (desk.biz === "barber") {
+    book(0, b.services[1]);
+    log(1, "Answered “are you open Monday?”: closed Sunday and Monday, back Tuesday at 10.");
+    book(2, b.services[0]);
+  }
+  if (desk.biz === "roofing" && at[0]) {
+    // A storm-damage job written up after hours, and its inspection booked in the same texts.
+    const job = b.jobs!.find((j) => j.name === "Storm damage")!;
+    const who = { name: person(), phone: phone() };
+    desk.leads.push({
+      id: `L${desk.seq++}`,
+      job: job.name,
+      address: "Helotes",
+      details: "Hail last week, dented gutters and some missing shingles. Not leaking.",
+      urgency: "soon",
+      ...who,
+      range: job.range,
+      at: at[0],
+      source: "aide",
+    });
+    book(0, b.services[0], who);
+  }
+  if (desk.biz === "roofing") {
+    log(1, "Answered “do you work in Boerne?”: yes, it's in the service area.");
+  }
+  if (desk.biz === "coffee") {
+    const h = hoursOn(b, clock.date);
+    if (h && at[0] && at[0] < stamp(clock.date, h[0])) {
+      const menu = b.menu!;
+      const latte = menu.find((m) => m.name === "Latte")!;
+      const taco = menu.find((m) => m.name === "Chorizo and egg taco")!;
+      const lines: OrderLine[] = [
+        { item: latte.name, size: "16 oz", options: [], qty: 1, each: latte.sizes![1].price },
+        { item: taco.name, options: [], qty: 2, each: taco.price! },
+      ];
+      const sub = Math.round(lines.reduce((t, l) => t + l.each * l.qty, 0) * 100) / 100;
+      const tax = Math.round(sub * (b.taxRate ?? 0) * 100) / 100;
+      const ready = h[0] + 4;
+      desk.orders.push({
+        id: `#${desk.seq++}`,
+        name: person(),
+        lines,
+        subtotal: sub,
+        tax,
+        total: Math.round((sub + tax) * 100) / 100,
+        ready: stamp(clock.date, ready),
+        status: clock.minutes > ready + 10 ? "picked up" : "queued",
+        source: "aide",
+        made: at[0],
+      });
+    }
+    log(1, `Answered “where are you parked today?”: ${weekday(clock.date) === 0 || weekday(clock.date) === 6 ? "the Pearl farmers market" : "Hemisfair, by the splash pad"}.`);
+  }
 }
 
 /* ═════════════════════════ the tools ═════════════════════════ */
@@ -260,6 +348,24 @@ const S = {
         staff: { type: "string" },
       },
       required: ["booking_id"],
+    },
+  },
+  join_waitlist: {
+    name: "join_waitlist",
+    description:
+      "When nothing open suits the customer, put them on the waitlist for a day and a window of start times. If a booking in that window is cancelled or moved, AIDE books them into it automatically and texts them. Needs a first name and a 10-digit phone number. Refuses if a time in the window is already open: book that instead.",
+    input_schema: {
+      type: "object",
+      properties: {
+        service: { type: "string" },
+        day: { type: "string", description: "YYYY-MM-DD." },
+        from: { type: "string", description: "Earliest start they can do, HH:MM in 24-hour time." },
+        to: { type: "string", description: "Latest start they can do, HH:MM. Same as from for one exact time." },
+        staff: { type: "string", description: "Only if they want one person." },
+        name: { type: "string" },
+        phone: { type: "string" },
+      },
+      required: ["service", "day", "from", "to", "name", "phone"],
     },
   },
   cancel_booking: {
@@ -340,7 +446,7 @@ const S = {
 } satisfies Partial<Record<ToolName, Schema>>;
 
 const TOOLSETS: Record<BizId, ToolName[]> = {
-  barber: ["check_availability", "book_appointment", "find_bookings", "change_booking", "cancel_booking", "notify_owner"],
+  barber: ["check_availability", "book_appointment", "find_bookings", "change_booking", "cancel_booking", "join_waitlist", "notify_owner"],
   coffee: ["place_order", "update_order", "find_bookings", "notify_owner"],
   roofing: ["create_lead", "check_availability", "book_appointment", "find_bookings", "change_booking", "cancel_booking", "notify_owner"],
   clinic: CLINIC_TOOLS,
@@ -424,6 +530,12 @@ export const orderText = (o: Order) => o.lines.map(lineText).join(", ");
  * the model can read and recover from, the way a person at a desk
  * would hear "that slot's gone" and offer the next one.
  */
+/** The text a waitlisted customer gets when a cancellation becomes their booking. */
+function waitText(b: Business, w: Wait, x: Booking): string {
+  const s = parseStamp(x.start)!;
+  return `${b.short}: Good news, ${w.name}. A spot opened up, so you're booked: ${x.service.toLowerCase()} with ${x.staff}, ${fmtDate(s.date)} at ${fmtTime(s.minutes)}. Reply C to cancel.`;
+}
+
 export function runTool(desk0: Desk, name: string, input: unknown, clock: Clock): ToolOutcome {
   const b = BUSINESSES[desk0.biz];
   const desk: Desk = structuredClone(desk0);
@@ -496,6 +608,7 @@ export function runTool(desk0: Desk, name: string, input: unknown, clock: Clock)
         price: service.price,
         status: "booked",
         source: "aide",
+        made: stamp(clock.date, clock.minutes),
       };
       desk.bookings.push(booking);
       const inspection = b.id === "roofing";
@@ -543,17 +656,22 @@ export function runTool(desk0: Desk, name: string, input: unknown, clock: Clock)
       const why = slotProblem(b, desk, clock, start, service.minutes, staff, x.id);
       if (why) return fail(desk, `change_booking ${x.id} — refused`, why);
       const before = `${x.service} ${fmtWhen(x.start, clock.date)}`;
+      const was = parseStamp(x.start)!;
+      const wasStaff = x.staff;
       x.service = service.name;
       x.minutes = service.minutes;
       x.price = service.price;
       x.start = stamp(start.date, start.minutes);
       x.staff = staff;
       x.source = "aide";
+      // Moving out of a time frees it for whoever's waiting on it.
+      const moved = was.date !== start.date || was.minutes !== start.minutes || wasStaff !== staff;
+      const filled = moved ? fillFromWaitlist(desk, clock, was, wasStaff, (w, y) => waitText(b, w, y)) : null;
       return {
         desk,
         ok: true,
         result: { ok: true, ...bookingView(x, clock) },
-        summary: `change_booking ${x.id}: ${before} → ${x.service} ${fmtWhen(x.start, clock.date)}`,
+        summary: `change_booking ${x.id}: ${before} → ${x.service} ${fmtWhen(x.start, clock.date)}${filled ? ` · old time → ${filled.wait.name} from the waitlist` : ""}`,
         confirmation: `${b.short}: Updated — ${x.service}, ${fmtDate(start.date)} at ${fmtTime(start.minutes)} with ${staff}.`,
       };
     }
@@ -565,12 +683,45 @@ export function runTool(desk0: Desk, name: string, input: unknown, clock: Clock)
       x.status = "cancelled";
       const s = parseStamp(x.start)!;
       const late = b.id === "barber" && minutesUntil(clock, s) < 24 * 60;
+      // The customer who cancelled is never told who got their time.
+      const filled = fillFromWaitlist(desk, clock, s, x.staff, (w, y) => waitText(b, w, y));
       return {
         desk,
         ok: true,
         result: { ok: true, cancelled: bookingView(x, clock), ...(late ? { fee: "Inside 24 hours: a $15 late-change fee applies." } : {}) },
-        summary: `cancel_booking ${x.id} ${x.service} ${fmtWhen(x.start, clock.date)}${late ? " (late fee)" : ""}`,
+        summary: `cancel_booking ${x.id} ${x.service} ${fmtWhen(x.start, clock.date)}${late ? " (late fee)" : ""}${filled ? ` · slot → ${filled.wait.name} from the waitlist, texted` : ""}`,
         confirmation: `${b.short}: Cancelled — ${x.service}, ${fmtDate(s.date)} at ${fmtTime(s.minutes)}.`,
+      };
+    }
+
+    case "join_waitlist": {
+      const service = findService(b, a.service);
+      if (!service) return fail(desk, "join_waitlist — unknown service", `Services: ${b.services.map((s) => s.name).join(", ")}.`);
+      const day = str(a.day, 10);
+      const from = parseHHMM(a.from);
+      const to = a.to ? parseHHMM(a.to) : from;
+      const why = waitProblem(b, clock, service, day, from, to);
+      if (why) return fail(desk, "join_waitlist — refused", why);
+      const staff = a.staff ? findStaff(b, a.staff) : null;
+      if (a.staff && !staff) return fail(desk, "join_waitlist — unknown staff", `Staff: ${b.staff.join(", ")}.`);
+      const name = str(a.name, 40);
+      const ph = phoneDigits(a.phone);
+      if (!name || !ph) return fail(desk, "join_waitlist — need name and phone", "Need a first name and a 10-digit phone number.");
+      const open = openSlots(desk, clock, service, { day, after: from, staff }, 60).filter((s) => parseStamp(s.start)!.minutes <= to!);
+      if (open.length) return fail(desk, "join_waitlist — there's an opening", `${fmtTime(parseStamp(open[0].start)!.minutes)} with ${open[0].staff} is open in that window. Offer it instead.`);
+      const list = (desk.waitlist ??= []);
+      if (list.filter((w) => w.status === "waiting").length >= 20) return fail(desk, "join_waitlist — full", "The waitlist is full for now.");
+      if (list.some((w) => w.status === "waiting" && w.phone === ph && w.day === day)) return fail(desk, "join_waitlist — already on it", "They're already on the waitlist for that day.");
+      const w: Wait = { id: nextId(desk, "W"), service: service.name, day, from: from!, to: to!, ...(staff ? { staff } : {}), name, phone: ph, at: stamp(clock.date, clock.minutes), status: "waiting", source: "aide" };
+      list.push(w);
+      const position = list.filter((y) => y.status === "waiting" && y.day === day).length;
+      const window = `${fmtDate(day)}, ${fmtTime(w.from)}${w.to !== w.from ? ` to ${fmtTime(w.to)}` : ""}`;
+      return {
+        desk,
+        ok: true,
+        result: { ok: true, waitlist_id: w.id, position, window, note: "If a time in that window opens, they're booked and texted automatically. Nothing for them to do." },
+        summary: `join_waitlist ${service.name} ${window} for ${name} → #${position}`,
+        confirmation: `${b.short}: You're on the waitlist for a ${service.name.toLowerCase()}, ${window}. If it opens up, we'll book you and text you.`,
       };
     }
 
@@ -610,6 +761,7 @@ export function runTool(desk0: Desk, name: string, input: unknown, clock: Clock)
         ready,
         status: "queued",
         source: "aide",
+        made: stamp(clock.date, clock.minutes),
       };
       desk.orders.push(order);
       const when = fmtWhen(ready, clock.date);
@@ -769,6 +921,8 @@ export function sanitizeDesk(x: unknown, biz: BizId): Desk | null {
     if (!h) return null;
     hr = h;
   }
+  const extras = sanitizeExtras(x);
+  if (!extras) return null;
   const { bookings, orders, leads, alerts } = x;
   if (![bookings, orders, leads, alerts].every(Array.isArray)) return null;
   const B = bookings as unknown[];
@@ -790,7 +944,8 @@ export function sanitizeDesk(x: unknown, biz: BizId): Desk | null {
       (y.status === "booked" || y.status === "cancelled") &&
       okSource(y.source) &&
       (y.patientId === undefined || okStr(y.patientId, 12)) &&
-      (y.reason === undefined || okStr(y.reason, 80)),
+      (y.reason === undefined || okStr(y.reason, 80)) &&
+      (y.made === undefined || !!parseStamp(y.made)),
   );
   const goodO = O.every(
     (y) =>
@@ -815,6 +970,7 @@ export function sanitizeDesk(x: unknown, biz: BizId): Desk | null {
       okNum(y.tax) &&
       okNum(y.total) &&
       !!parseStamp(y.ready) &&
+      (y.made === undefined || !!parseStamp(y.made)) &&
       (y.status === "queued" || y.status === "picked up") &&
       okSource(y.source),
   );
@@ -852,6 +1008,7 @@ export function sanitizeDesk(x: unknown, biz: BizId): Desk | null {
     seq: Math.floor(x.seq as number),
     ...(clinic ? { clinic } : {}),
     ...(hr ? { hr } : {}),
+    ...extras,
   });
 }
 
@@ -875,4 +1032,51 @@ export function priceList(b: Business): string {
         .join("\n")}`
     : "";
   return `Services:\n${services}${jobs}`;
+}
+
+/** The waitlist, the outbox and the night's log: optional, and held to the same standard as the rest. */
+function sanitizeExtras(x: Record<string, unknown>): Pick<Desk, "waitlist" | "outbox" | "log"> | null {
+  const isO = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  const s = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
+  const out: Pick<Desk, "waitlist" | "outbox" | "log"> = {};
+  if (x.waitlist !== undefined) {
+    const W = x.waitlist;
+    if (!Array.isArray(W) || W.length > 30) return null;
+    const ok = W.every(
+      (w) =>
+        isO(w) &&
+        s(w.id, 12) &&
+        s(w.service, 40) &&
+        typeof w.day === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(w.day) &&
+        typeof w.from === "number" &&
+        typeof w.to === "number" &&
+        w.from >= 0 &&
+        w.to <= 1440 &&
+        w.from <= w.to &&
+        (w.staff === undefined || s(w.staff, 20)) &&
+        s(w.name, 40) &&
+        s(w.phone, 12) &&
+        (w.patientId === undefined || s(w.patientId, 12)) &&
+        !!parseStamp(w.at) &&
+        (w.status === "waiting" || w.status === "booked") &&
+        (w.booking === undefined || s(w.booking, 12)) &&
+        (w.source === "aide" || w.source === "phone" || w.source === "walk-in" || w.source === "web"),
+    );
+    if (!ok) return null;
+    out.waitlist = W as Wait[];
+  }
+  if (x.outbox !== undefined) {
+    const M = x.outbox;
+    if (!Array.isArray(M) || M.length > 30) return null;
+    if (!M.every((m) => isO(m) && s(m.id, 12) && s(m.to, 40) && s(m.text, 400) && !!parseStamp(m.at) && s(m.why, 30))) return null;
+    out.outbox = M as Desk["outbox"];
+  }
+  if (x.log !== undefined) {
+    const L = x.log;
+    if (!Array.isArray(L) || L.length > 30) return null;
+    if (!L.every((l) => isO(l) && !!parseStamp(l.at) && s(l.text, 200))) return null;
+    out.log = L as Desk["log"];
+  }
+  return out;
 }

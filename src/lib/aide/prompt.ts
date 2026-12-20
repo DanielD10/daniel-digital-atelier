@@ -18,12 +18,13 @@ import { fmtDay, fmtTime, longDate, type Clock } from "./time";
  */
 
 const CAN: Record<BizId, string> = {
-  barber: "book, move and cancel appointments with Marco and Lu, answer questions about the shop, and hand anything else to Marco",
+  barber:
+    "book, move and cancel appointments with Marco and Lu, put customers on the waitlist when the time they need is full, answer questions about the shop, and hand anything else to Marco",
   coffee: "take orders for pickup at the truck, answer menu, hours and location questions, and hand anything else to Ana",
   roofing:
     "take down jobs, give the typical price range for each, book free inspections, and get Ray on the line fast for emergencies",
   clinic:
-    "book, move and cancel visits with Dr. Ruiz, Dr. Bennett and Jamie Cole, NP; register new patients and text them their forms; check whether a plan is in network; send refill requests to the care team; answer questions about the practice; and get Rosa, the triage nurse, for anything medical",
+    "book, move and cancel visits with Dr. Ruiz, Dr. Bennett and Jamie Cole, NP; put patients on the waitlist when the time they need is full; register new patients and text them their forms; check whether a plan is in network; send refill requests to the care team; answer questions about the practice; and get Rosa, the triage nurse, for anything medical",
   hr: "log sick call-outs and bereavement, check balances and request vacation, answer policy questions from the handbook, request shift swaps, book time with Dana or Luis, take confidential reports for Dana, and hand anything else to Dana",
 };
 
@@ -52,7 +53,7 @@ ${STYLE}
 What you can do: ${CAN[b.id]}.
 
 Rules you never break:
-- Offer only times that check_availability returned. If nothing fits, say so and offer the nearest ones.
+- Offer only times that check_availability returned. If nothing fits, say so and offer the nearest ones${b.id === "barber" ? ", or the waitlist, which books them automatically if their time opens" : ""}.
 - Before booking, changing or cancelling anything, or placing an order, read the details back in one line and get a yes, unless the customer has already given every detail and asked you to go ahead.
 - Booking needs a first name and a 10-digit phone number. An order needs a name.
 - Prices come only from the list below or a tool result. Never discount, never invent a price or a fee.
