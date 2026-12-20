@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Masthead from "@/components/Masthead";
 import AideStage from "@/components/aide/AideStage";
+import ChartDesk from "@/components/aide/ChartDesk";
 import { getProject } from "@/lib/projects";
 import "./aide.css";
 
@@ -18,7 +19,7 @@ const project = getProject("aide")!;
 export const metadata: Metadata = {
   title: "AIDE",
   description:
-    "An AI front desk for small businesses. It books, takes orders and gets the owner on emergencies by text, and the owner sees every action it takes.",
+    "An AI front desk for small businesses and medical practices. It books, takes orders, verifies patients, routes refills, drafts chart notes and gets a person on every emergency, and the owner sees every action it takes.",
   alternates: { canonical: "/work/aide" },
   openGraph: {
     title: `AIDE — ${project.kind}`,
@@ -40,12 +41,13 @@ export default function AidePage() {
           <h1 className="aide-title">AIDE</h1>
           <p className="aide-standfirst">
             Small shops lose customers at the front desk. A text comes in mid-haircut, an order lands while the
-            line&apos;s ten deep, a leak gets reported at 9 at night. <strong>AIDE answers, books, rings up and
-            escalates on its own</strong>, and every move it makes shows up on the owner&apos;s screen as it happens.
+            line&apos;s ten deep, a leak gets reported at 9 at night, a patient needs a refill while the phones are
+            ringing. <strong>AIDE answers, books, rings up, checks in and escalates on its own</strong>, and every
+            move it makes shows up on the owner&apos;s screen as it happens.
           </p>
           <p className="aide-label">
-            The three businesses below are made up, and so are their 555 numbers. Nothing on this page sends a real
-            text.
+            The businesses below are made up, and so are their patients and their 555 numbers. Nothing on this page
+            sends a real text or touches a real chart.
           </p>
         </section>
 
@@ -74,6 +76,14 @@ export default function AidePage() {
             </p>
           </div>
           <div className="aide-thesis-item">
+            <h3>Safety isn&apos;t a prompt</h3>
+            <p>
+              At the clinic, nothing about a patient moves until their name and birthday match, and that check lives in
+              the tools. If a text sounds like an emergency and the reply forgot to say 911, code adds the line and
+              pages a person. The model can be talked around. The code can&apos;t.
+            </p>
+          </div>
+          <div className="aide-thesis-item">
             <h3>Cheap enough to leave on</h3>
             <p>
               It runs on Claude Haiku at low effort, and the part of the prompt that never changes is cached. By the
@@ -85,16 +95,23 @@ export default function AidePage() {
 
         <AideStage />
 
+        <ChartDesk />
+
         <section className="aide-notes" aria-label="How it's built">
           <div className="aide-notes-grid">
             <section>
               <p className="micro">How it works</p>
-              <h2>A loop and nine tools.</h2>
+              <h2>A loop and fourteen tools.</h2>
               <p>
                 Each text goes to Claude with the thread, the shop&apos;s facts and today&apos;s book. Claude either
                 answers or asks for a tool. The tool runs on the server, its result goes back, and the loop repeats
                 until there&apos;s something to text the customer, five steps at most. <b>The model decides what to
                 do. Plain TypeScript decides what&apos;s allowed.</b>
+              </p>
+              <p>
+                The chart note is one call that has to come back as JSON in the note&apos;s shape. Then code checks
+                it: a source for every line, every number said out loud, nothing she&apos;s allergic to, a code the
+                exam supports.
               </p>
             </section>
             <section>
@@ -112,16 +129,23 @@ export default function AidePage() {
               <p className="micro">What&apos;s next</p>
               <h2>A real number and a real calendar.</h2>
               <p>
-                The tools are the seam. Swap the in-memory book for Google Calendar, Square or Acuity, point a Twilio
-                number at the same loop, and the agent doesn&apos;t change. Here the book lives in your browser and
-                resets when you leave. Nothing about a visitor is stored.
+                The tools are the seam. Swap the in-memory book for Google Calendar, Square or Acuity, or a
+                practice&apos;s EHR over FHIR, point a Twilio number at the same loop, and the agent doesn&apos;t
+                change. Here the book lives in your browser and resets when you leave. Nothing about a visitor is
+                stored.
+              </p>
+              <p>
+                A real practice needs more than code: a business associate agreement with every vendor that touches
+                patient information, from the model to the texting service to the host, and the number a patient
+                texts from as a second check on who they are.
               </p>
               <p>
                 Want one on your shop&apos;s number? <Link href="/contact">Get in touch</Link>.
               </p>
             </section>
             <p className="aide-stack">
-              Next.js 16 · React 19 · TypeScript · Claude Haiku 5.5 · Tool use · Prompt caching · Vercel
+              Next.js 16 · React 19 · TypeScript · Claude Haiku 5.5 · Tool use · Structured outputs · Prompt caching ·
+              Vercel
             </p>
           </div>
         </section>

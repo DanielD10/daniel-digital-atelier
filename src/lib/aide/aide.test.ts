@@ -188,7 +188,7 @@ describe("scenes", () => {
         const said: string[] = [];
         while (!step.done) {
           const ev = step.value;
-          if (ev.kind === "tool") expect(ev.ok, `${clock.date} ${clock.minutes}: ${ev.summary}`).toBe(true);
+          if (ev.kind === "tool") expect(ev.ok || ev.planned, `${clock.date} ${clock.minutes}: ${ev.summary}`).toBe(true);
           if (ev.kind === "aide" || ev.kind === "customer") {
             said.push(ev.text);
             expect(ev.text).not.toMatch(/undefined|NaN|\[object/);
@@ -294,7 +294,7 @@ describe("the agent loop", () => {
     }) as unknown as typeof fetch;
     const turn = await runTurn({ key: "k", model: "m", biz: "barber", desk: empty("barber"), clock: THU, thread: [{ from: "customer", text: "hi" }], fetchImpl: loop });
     expect(n).toBe(5);
-    expect(turn.reply).toMatch(/owner/);
+    expect(turn.reply).toMatch(/passing this to Marco/);
   });
 
   it("throws on an API error so the route can fall back", async () => {

@@ -1,7 +1,9 @@
-import type { BizId } from "./businesses";
+import { BUSINESSES, type BizId } from "./businesses";
 import { runTool, toolsFor, type Desk } from "./desk";
 import { dynamicPrompt, staticPrompt } from "./prompt";
-import type { Clock } from "./time";
+import { detectRisk, withSafety } from "./safety";
+import { minutesUntil } from "./core";
+import { parseStamp, type Clock } from "./time";
 
 /**
  * One customer message in, one reply out — with as many tool calls in
@@ -154,14 +156,8 @@ export async function runTurn(opts: {
       .join(" ");
 
     if (json.stop_reason !== "tool_use" || !uses.length) {
-      const reply = cleanReply(text);
-      return {
-        reply: reply || "Sorry, I lost my place there. Could you say that again?",
-        trace,
-        desk,
-        confirmations,
-        usage,
-      };
+      const reply = cleanReply(text) || "Sorry, I lost my place there. Could you say that again?";
+      return { ...floor(opts.biz, desk, opts.clock, opts.thread, reply, trace), confirmations, usage };
     }
 
     messages.push({ role: "assistant", content });
@@ -176,11 +172,41 @@ export async function runTurn(opts: {
     messages.push({ role: "user", content: results });
   }
 
-  return {
-    reply: "Give me a second, I'm passing this to the owner to finish up.",
-    trace,
-    desk,
-    confirmations,
-    usage,
-  };
+  const handoff = `Give me a second, I'm passing this to ${BUSINESSES[opts.biz].owner} to finish up.`;
+  return { ...floor(opts.biz, desk, opts.clock, opts.thread, handoff, trace), confirmations, usage };
+}
+
+/**
+ * The part that doesn't depend on the model behaving.
+ *
+ * If the last thing the customer said sounds like an emergency or a
+ * crisis, the reply goes out with the 911 or 988 line whether or not
+ * the model wrote one, and someone is paged whether or not the model
+ * paged them — unless it already did in the last half hour.
+ */
+function floor(biz: BizId, desk0: Desk, clock: Clock, thread: ChatMsg[], reply: string, trace: TraceLine[]) {
+  let desk = desk0;
+  const said = [...thread].reverse().find((m) => m.from === "customer")?.text ?? "";
+  const risk = detectRisk(said);
+  const safe = withSafety(reply, said);
+  if (safe.added) trace.push({ tool: "safety", ok: true, summary: `safety floor: added the ${safe.added === "crisis" ? "988" : "911"} line the reply was missing` });
+  if (risk) {
+    const recent = desk.alerts.some((a) => {
+      const at = parseStamp(a.at);
+      return a.urgency === "urgent" && !!at && minutesUntil(clock, at) > -30;
+    });
+    if (!recent) {
+      const name = biz === "clinic" ? "notify_staff" : "notify_owner";
+      const out = runTool(desk, name, {
+        urgency: "urgent",
+        reason: risk === "crisis" ? "Possible crisis" : "Possible emergency",
+        summary: `Paged automatically. They texted: "${said.slice(0, 160)}"`,
+      }, clock);
+      if (out.ok) {
+        desk = out.desk;
+        trace.push({ tool: name, ok: true, summary: `safety floor: ${out.summary}` });
+      }
+    }
+  }
+  return { reply: safe.reply, trace, desk };
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BIZ_IDS, BUSINESSES, cents, money, type BizId } from "@/lib/aide/businesses";
 import { fmtPhone, isOpen, nextOpenDay, nextOpening, orderText, seedDesk, type Desk } from "@/lib/aide/desk";
+import { fmtPatientPhone } from "@/lib/aide/clinic";
 import { runScene, scenesFor, type Scene } from "@/lib/aide/scenes";
 import { clockNow, fmtDate, fmtDay, fmtTime, parseStamp, stamp, weekday, type Clock } from "@/lib/aide/time";
 
@@ -37,6 +38,12 @@ const WORKING: Record<string, string> = {
   update_order: "Adding the note",
   create_lead: "Writing up the job",
   notify_owner: "Texting the owner",
+  verify_patient: "Checking your details",
+  register_patient: "Registering you",
+  check_insurance: "Checking your plan",
+  request_refill: "Sending it to the care team",
+  notify_staff: "Paging the nurse",
+  safety: "Safety check",
 };
 
 /** What the desk does for each kind of business, for the tabs. */
@@ -44,6 +51,16 @@ const JOB: Record<BizId, string> = {
   barber: "Books chairs",
   coffee: "Takes orders",
   roofing: "Qualifies jobs",
+  clinic: "Patients + refills",
+};
+
+/** The board's rows are narrow; a visit type doesn't need its last word there. */
+const SHORT_SERVICE: Record<string, string> = {
+  "New patient visit": "New patient",
+  "Annual physical": "Physical",
+  "Follow-up visit": "Follow-up",
+  "Sick visit": "Sick visit",
+  "Telehealth visit": "Video visit",
 };
 
 /** "Today, Dec 17" · "Saturday, Dec 19" · "Mon, Dec 28". */
@@ -285,7 +302,7 @@ export default function AideStage() {
   return (
     <section className="aide-stage" aria-label="AIDE, live demo">
       <div className="aide-bar">
-        <div className="aide-tabs" role="tablist" aria-label="Business">
+        <div className="aide-tabs" role="tablist" aria-label="Business" style={{ "--n": BIZ_IDS.length } as React.CSSProperties}>
           {BIZ_IDS.map((id) => (
             <button
               key={id}
@@ -451,6 +468,23 @@ function Board({ desk, clock }: { desk: Desk; clock: Clock }) {
         count: `${visits} inspection${visits === 1 ? "" : "s"} booked`,
       };
     }
+    if (desk.biz === "clinic" && desk.clinic) {
+      const visits = desk.bookings.filter((x) => x.source === "aide" && x.status === "booked").length;
+      const refills = desk.clinic.refills.filter((r) => r.source === "aide").length;
+      const fresh = desk.clinic.patients.filter((p) => p.source === "aide").length;
+      const paged = desk.alerts.length;
+      const parts = [
+        visits && `${visits} visit${visits === 1 ? "" : "s"}`,
+        refills && `${refills} refill${refills === 1 ? "" : "s"}`,
+        fresh && `${fresh} new patient${fresh === 1 ? "" : "s"}`,
+        paged && `${paged} to the nurse`,
+      ].filter(Boolean);
+      return {
+        label: "Handled by AIDE",
+        value: String(visits + refills + fresh + paged),
+        count: parts.length ? parts.join(" · ") : `${desk.clinic.verified.length} verified`,
+      };
+    }
     const mine = desk.bookings.filter((x) => x.source === "aide" && x.status === "booked");
     return { label: "Booked by AIDE", value: money(mine.reduce((t, x) => t + x.price, 0)), count: `${mine.length} appointment${mine.length === 1 ? "" : "s"}` };
   }, [desk]);
@@ -482,7 +516,8 @@ function Board({ desk, clock }: { desk: Desk; clock: Clock }) {
           {alerts.map((a) => (
             <li key={a.id} className={`aide-alert is-${a.urgency}`}>
               <strong>
-                {a.urgency === "urgent" ? "Urgent" : "Owner"} · texted {b.owner}
+                {a.urgency === "urgent" ? "Urgent" : desk.biz === "clinic" ? "Nurse" : "Owner"} · {desk.biz === "clinic" ? "paged" : "texted"}{" "}
+                {a.to ?? b.owner}
               </strong>
               <span>
                 {a.reason}: {a.summary}
@@ -493,6 +528,7 @@ function Board({ desk, clock }: { desk: Desk; clock: Clock }) {
       )}
 
       {desk.biz === "barber" && <Book desk={desk} clock={clock} />}
+      {desk.biz === "clinic" && <Practice desk={desk} clock={clock} />}
       {desk.biz === "coffee" && <Queue desk={desk} clock={clock} />}
       {desk.biz === "roofing" && <Jobs desk={desk} clock={clock} />}
     </div>
@@ -501,9 +537,9 @@ function Board({ desk, clock }: { desk: Desk; clock: Clock }) {
 
 const Tag = () => <span className="aide-tag">AIDE</span>;
 
-/** The barbershop's day: a column per chair. */
+/** A day of appointments: a column per chair, or per provider. */
 function Book({ desk, clock }: { desk: Desk; clock: Clock }) {
-  const b = BUSINESSES.barber;
+  const b = BUSINESSES[desk.biz];
   // Follow the agent: the day it last booked, else the next day worth showing.
   const latest = [...desk.bookings].reverse().find((x) => x.source === "aide");
   const h = b.hours[weekday(clock.date)];
@@ -516,8 +552,10 @@ function Book({ desk, clock }: { desk: Desk; clock: Clock }) {
   const focus = latest && latest.start.startsWith(day) ? parseStamp(latest.start)!.minutes : day === clock.date ? clock.minutes : 12 * 60;
   return (
     <div className="aide-book">
-      <p className="aide-sub">The book · {dayLabel(day, clock.date)}</p>
-      <div className="aide-chairs">
+      <p className="aide-sub">
+        {desk.biz === "clinic" ? "The schedule" : "The book"} · {dayLabel(day, clock.date)}
+      </p>
+      <div className={`aide-chairs is-${b.staff.length}`} style={{ "--cols": b.staff.length } as React.CSSProperties}>
         {b.staff.map((staff) => {
           const rows = desk.bookings
             .filter((x) => x.staff === staff && x.start.startsWith(day))
@@ -529,22 +567,26 @@ function Book({ desk, clock }: { desk: Desk; clock: Clock }) {
           });
           const far = (i: number) => Math.abs(i - near) > 2;
           const hidden = rows.filter((_, i) => far(i)).length;
+          /* Three providers' full days are forty rows; even a wide
+             screen keeps only the stretch around what matters. */
+          const wideFar = (i: number) => desk.biz === "clinic" && Math.abs(i - near) > 3;
+          const hiddenWide = rows.filter((_, i) => wideFar(i)).length;
           return (
             <div key={staff} className="aide-chair">
               <p className="aide-chair-name">{staff}</p>
               <ol>
-                {rows.length === 0 && <li className="aide-row-empty">Open all day</li>}
+                {rows.length === 0 && <li className="aide-row-empty">{hours ? "Open all day" : "Closed"}</li>}
                 {rows.map((x, i) => {
                   const s = parseStamp(x.start)!;
                   const past = s.date === clock.date && s.minutes + x.minutes <= clock.minutes;
                   return (
                     <li
                       key={`${x.id}-${x.start}-${x.service}-${x.status}`}
-                      className={`aide-row${x.source === "aide" ? " is-aide" : ""}${x.status === "cancelled" ? " is-cancelled" : ""}${past ? " is-past" : ""}${far(i) ? " is-far" : ""}`}
+                      className={`aide-row${x.source === "aide" ? " is-aide" : ""}${x.status === "cancelled" ? " is-cancelled" : ""}${past ? " is-past" : ""}${far(i) ? " is-far" : ""}${wideFar(i) ? " is-far-wide" : ""}`}
                     >
                       <time>{fmtTime(s.minutes)}</time>
                       <span className="aide-row-what">
-                        {x.service} <em>{x.name}</em>
+                        {SHORT_SERVICE[x.service] ?? x.service} <em>{x.name}</em>
                       </span>
                       {x.source === "aide" ? <Tag /> : <span className="aide-src">{x.source}</span>}
                     </li>
@@ -553,6 +595,11 @@ function Book({ desk, clock }: { desk: Desk; clock: Clock }) {
                 {hidden > 0 && (
                   <li className="aide-row-more">
                     +{hidden} more on {staff}&rsquo;s day
+                  </li>
+                )}
+                {hiddenWide > 0 && (
+                  <li className="aide-row-more-wide">
+                    +{hiddenWide} more on {staff}&rsquo;s day
                   </li>
                 )}
               </ol>
@@ -668,5 +715,66 @@ function Jobs({ desk, clock }: { desk: Desk; clock: Clock }) {
         </ol>
       </div>
     </div>
+  );
+}
+
+/** The practice: the providers' day, then what's waiting for the nurse and who's new. */
+function Practice({ desk, clock }: { desk: Desk; clock: Clock }) {
+  const c = desk.clinic;
+  if (!c) return null;
+  const refills = [...c.refills].reverse();
+  const fresh = c.patients.filter((p) => p.source === "aide").reverse();
+  const verified = c.verified.length;
+  const misses = c.misses ?? 0;
+  return (
+    <>
+      <Book desk={desk} clock={clock} />
+      <div className="aide-clinic">
+        <div>
+          <p className="aide-sub aide-sub-gap">Refills · with the nurse</p>
+          <ol className="aide-leads">
+            {refills.map((r) => (
+              <li key={r.id} className={`aide-lead${r.source === "aide" ? " is-aide" : ""}`}>
+                <div className="aide-order-top">
+                  <span className="aide-order-id">{r.id}</span>
+                  <span className="aide-order-name">{r.medication}</span>
+                  {r.source === "aide" ? <Tag /> : <span className="aide-src">{r.source}</span>}
+                </div>
+                <p className="aide-order-items">
+                  {r.patient} · {r.pharmacy}
+                  {!r.onFile && <span className="aide-flag">Not on med list</span>}
+                </p>
+                {r.question && <p className="aide-order-note">Question for the nurse: {r.question}</p>}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div>
+          <p className="aide-sub aide-sub-gap">New patients</p>
+          <ol className="aide-leads">
+            {fresh.length === 0 && <li className="aide-row-empty">None today yet.</li>}
+            {fresh.map((p) => (
+              <li key={p.id} className="aide-lead is-aide">
+                <div className="aide-order-top">
+                  <span className="aide-order-id">{p.id}</span>
+                  <span className="aide-order-name">
+                    {p.first} {p.last[0]}.
+                  </span>
+                  <Tag />
+                </div>
+                <p className="aide-order-items">
+                  {p.insurance} · {fmtPatientPhone(p)} · {p.lang === "es" ? "Spanish" : "English"}
+                </p>
+                <p className="aide-order-note">{p.forms === "sent" ? "Forms texted, not back yet" : "Forms done"}</p>
+              </li>
+            ))}
+          </ol>
+          <p className="aide-foot">
+            ID checks this session: {verified} passed{misses ? ` · ${misses} didn\u2019t match` : ""}. Nothing about a patient moves
+            without one.
+          </p>
+        </div>
+      </div>
+    </>
   );
 }

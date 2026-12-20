@@ -1,24 +1,34 @@
 /**
- * The three businesses the demo runs.
+ * The businesses the demo runs.
  *
  * Invented, and labelled as invented on the page, but built the way
  * the real ones are: a barbershop that lives by its calendar, a coffee
- * truck that lives by its queue, and a roofer that lives by its leads.
- * They are three common shapes of small business, and
- * between them they cover the jobs a front desk actually does —
- * booking, taking an order, and qualifying work worth a visit.
+ * truck that lives by its queue, a roofer that lives by its leads, and
+ * a family practice that lives by all three plus the rules that come
+ * with patients — who may be told what, what a front desk must never
+ * say, and when the only right answer is 911. Between them they cover
+ * the jobs a front desk actually does.
  *
  * Everything the agent may say about a business comes from here.
  * The prompt hands it these facts and the tools enforce them, so a
  * price or an opening time cannot come from anywhere else.
  */
 
-export type BizId = "barber" | "coffee" | "roofing";
+export type BizId = "barber" | "coffee" | "roofing" | "clinic";
 
 /** Opening hours by weekday (0 = Sunday), minutes since midnight. */
 export type Hours = ([number, number] | null)[];
 
-export type Service = { name: string; minutes: number; price: number; note?: string };
+export type Service = {
+  name: string;
+  minutes: number;
+  price: number;
+  note?: string;
+  /** Only these people take this service. Everyone, if absent. */
+  staff?: string[];
+  /** What a Spanish-speaking patient reads in their confirmation. */
+  es?: string;
+};
 
 export type MenuItem = {
   name: string;
@@ -48,6 +58,10 @@ export type Business = {
   options?: { name: string; price: number }[];
   taxRate?: number;
   jobs?: Job[];
+  /** Plans the practice is in network with. */
+  insurance?: string[];
+  /** Who notify_staff reaches, said the way the desk says it to a customer. */
+  escalation?: string;
   facts: string[];
   policies: string[];
   /** A line for the owner's board when it is closed. */
@@ -168,6 +182,58 @@ export const BUSINESSES: Record<BizId, Business> = {
       "Outside the service area, say so kindly and do not book.",
     ],
     closedNote: "Office closed",
+  },
+
+  clinic: {
+    id: "clinic",
+    name: "Larkspur Family Medicine",
+    short: "Larkspur Clinic",
+    kind: "family medicine practice",
+    phone: "(210) 555-0144",
+    owner: "Rosa",
+    escalation: "Rosa, the triage nurse",
+    hours: [null, [H(8), H(17)], [H(8), H(17)], [H(8), H(17)], [H(8), H(17)], [H(8), H(17)], [H(9), H(12)]],
+    staff: ["Dr. Ruiz", "Dr. Bennett", "Jamie Cole, NP"],
+    step: 20,
+    services: [
+      {
+        name: "New patient visit",
+        minutes: 40,
+        price: 165,
+        staff: ["Dr. Ruiz", "Dr. Bennett"],
+        note: "first visit; arrive 20 minutes early",
+        es: "consulta de paciente nuevo",
+      },
+      { name: "Annual physical", minutes: 40, price: 185, staff: ["Dr. Ruiz", "Dr. Bennett"], es: "examen físico anual" },
+      { name: "Follow-up visit", minutes: 20, price: 95, es: "consulta de seguimiento" },
+      { name: "Sick visit", minutes: 20, price: 95, note: "same day when there's room", es: "consulta por enfermedad" },
+      { name: "Telehealth visit", minutes: 20, price: 75, note: "video, from home", es: "consulta por video" },
+    ],
+    insurance: [
+      "Aetna",
+      "Blue Cross Blue Shield of Texas",
+      "Cigna",
+      "UnitedHealthcare",
+      "Humana",
+      "Medicare",
+      "Texas Medicaid",
+    ],
+    facts: [
+      "Two physicians, Dr. Ruiz and Dr. Bennett, and a nurse practitioner, Jamie Cole. New patients and physicals are with the physicians.",
+      "Open Monday to Friday 8 AM to 5 PM and Saturday 9 AM to noon. Closed Sunday.",
+      "In the Medical Center area of San Antonio. Free parking in the garage behind the building.",
+      "Staff speak English and Spanish.",
+      "Patients see their own results and message the care team in the patient portal.",
+    ],
+    policies: [
+      "Verify identity with full name and date of birth before sharing or changing anything about a patient's care. Never confirm whether someone is a patient, or share anything about one, with anyone else.",
+      "Arrive 15 minutes early, or 20 for a first visit, with a photo ID and insurance card.",
+      "Cancel or reschedule at least 24 hours ahead. More than 15 minutes late may mean rescheduling.",
+      "Refill requests go to the care team and take up to 2 business days. The pharmacy is notified when one is approved.",
+      "The front desk never gives medical advice, interprets results or symptoms, or comments on medicines or doses. Those go to the nurse.",
+      "Prices below are self-pay. With insurance, the copay depends on the plan.",
+    ],
+    closedNote: "Clinic closed",
   },
 };
 

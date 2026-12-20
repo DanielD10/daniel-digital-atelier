@@ -1,5 +1,37 @@
 import { BUSINESSES, cents, money, type BizId, type Business, type MenuItem, type Service } from "./businesses";
-import { addDays, fmtDate, fmtDay, fmtTime, fmtWhen, parseHHMM, parseStamp, stamp, weekday, type Clock } from "./time";
+import { CLINIC_SCHEMAS, CLINIC_TOOLS, clinicNotes, clinicPrices, runClinicTool, sanitizeClinic, seedClinic } from "./clinic";
+import {
+  bookingView,
+  fail,
+  fmtPhone,
+  hoursOn,
+  isOpen,
+  match,
+  minutesUntil,
+  nextId,
+  nextOpening,
+  norm,
+  openSlots,
+  PEOPLE,
+  phoneDigits,
+  rng,
+  slotProblem,
+  str,
+  type Alert,
+  type Booking,
+  type ClinicState,
+  type Desk,
+  type Lead,
+  type Order,
+  type OrderLine,
+  type Schema,
+  type Source,
+  type ToolName,
+  type ToolOutcome,
+} from "./core";
+import { addDays, fmtDate, fmtDay, fmtTime, fmtWhen, parseHHMM, parseStamp, stamp, type Clock } from "./time";
+
+export * from "./core";
 
 /**
  * The front desk's world: one business's calendar, order queue,
@@ -18,127 +50,7 @@ import { addDays, fmtDate, fmtDay, fmtTime, fmtWhen, parseHHMM, parseStamp, stam
  * the tests can drive both.
  */
 
-export type Source = "aide" | "phone" | "walk-in" | "web";
-
-export type Booking = {
-  id: string;
-  service: string;
-  start: string;
-  minutes: number;
-  staff: string;
-  name: string;
-  phone: string;
-  price: number;
-  status: "booked" | "cancelled";
-  source: Source;
-};
-
-export type OrderLine = { item: string; size?: string; options: string[]; qty: number; each: number };
-
-export type Order = {
-  id: string;
-  name: string;
-  lines: OrderLine[];
-  note?: string;
-  subtotal: number;
-  tax: number;
-  total: number;
-  ready: string;
-  status: "queued" | "picked up";
-  source: Source;
-};
-
-export type Lead = {
-  id: string;
-  job: string;
-  address: string;
-  details: string;
-  urgency: "emergency" | "soon" | "flexible";
-  name: string;
-  phone: string;
-  range: [number, number] | null;
-  at: string;
-  source: Source;
-};
-
-export type Alert = { id: string; urgency: "urgent" | "normal"; reason: string; summary: string; at: string };
-
-export type Desk = {
-  biz: BizId;
-  bookings: Booking[];
-  orders: Order[];
-  leads: Lead[];
-  alerts: Alert[];
-  seq: number;
-};
-
-export type ToolName =
-  | "check_availability"
-  | "book_appointment"
-  | "find_bookings"
-  | "change_booking"
-  | "cancel_booking"
-  | "place_order"
-  | "update_order"
-  | "create_lead"
-  | "notify_owner";
-
-export type ToolOutcome = {
-  desk: Desk;
-  ok: boolean;
-  /** What the model reads back. */
-  result: Record<string, unknown>;
-  /** One line for the trace on the owner's side. */
-  summary: string;
-  /** The text the business's own system sends the customer, if any. */
-  confirmation?: string;
-};
-
 /* ═════════════════════════ helpers ═════════════════════════ */
-
-/** How far ahead a booking must start, so nobody books the chair in five minutes. */
-const LEAD_MINUTES: Record<BizId, number> = { barber: 30, coffee: 0, roofing: 120 };
-
-const str = (x: unknown, max = 120) => (typeof x === "string" ? x.trim().slice(0, max) : "");
-
-/** Ten digits, or null. A leading 1 is dropped. */
-export function phoneDigits(x: unknown): string | null {
-  const d = str(x, 40).replace(/\D/g, "");
-  const ten = d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
-  return ten.length === 10 ? ten : null;
-}
-
-export const fmtPhone = (d: string) => (d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d);
-
-const norm = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/&/g, " and ")
-    .replace(/\+/g, " and ")
-    .replace(/[^a-z0-9 ]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-/**
- * Exact, then the name inside what was asked for ("a large horchata
- * latte please" → Horchata latte, longest name first so it beats
- * Latte), then what was asked for inside one name. That last step
- * only answers when exactly one item fits: "taco" matches three, and
- * guessing which would put the wrong breakfast in someone's bag.
- */
-function match<T extends { name: string }>(list: T[], want: string, aliases: Record<string, string> = {}): T | null {
-  const w = norm(want);
-  if (!w) return null;
-  const alias = aliases[w];
-  const target = alias ? norm(alias) : w;
-  const exact = list.find((x) => norm(x.name) === target);
-  if (exact) return exact;
-  const byLength = [...list].sort((a, b) => b.name.length - a.name.length);
-  const named = byLength.find((x) => ` ${target} `.includes(` ${norm(x.name)} `));
-  if (named) return named;
-  const holders = list.filter((x) => ` ${norm(x.name)} `.includes(` ${target} `));
-  return holders.length === 1 ? holders[0] : null;
-}
 
 const SERVICE_ALIASES: Record<string, string> = {
   fade: "Skin fade",
@@ -169,131 +81,7 @@ function findStaff(b: Business, name: unknown): string | null {
   return b.staff.find((s) => norm(s) === w || norm(s).startsWith(w)) ?? null;
 }
 
-function hoursOn(b: Business, date: string): [number, number] | null {
-  return b.hours[weekday(date)] ?? null;
-}
-
-/** The next moment the business is open, from `clock` on. */
-export function nextOpening(b: Business, clock: Clock): Clock | null {
-  for (let i = 0; i < 8; i++) {
-    const date = addDays(clock.date, i);
-    const h = hoursOn(b, date);
-    if (!h) continue;
-    if (i === 0) {
-      if (clock.minutes < h[0]) return { date, minutes: h[0] };
-      if (clock.minutes < h[1]) return clock;
-      continue;
-    }
-    return { date, minutes: h[0] };
-  }
-  return null;
-}
-
-export function isOpen(b: Business, clock: Clock): boolean {
-  const h = hoursOn(b, clock.date);
-  return !!h && clock.minutes >= h[0] && clock.minutes < h[1];
-}
-
-/** The first open day after today, for scenes that need "the next day they're open". */
-export function nextOpenDay(b: Business, clock: Clock): string {
-  for (let i = 1; i < 9; i++) {
-    const d = addDays(clock.date, i);
-    if (hoursOn(b, d)) return d;
-  }
-  return addDays(clock.date, 1);
-}
-
-const overlaps = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && b0 < a1;
-
-const dayNumber = (date: string) => Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) / 864e5;
-
-/** Minutes from now until a moment; negative if it has passed. */
-export function minutesUntil(clock: Clock, at: Clock): number {
-  return (dayNumber(at.date) - dayNumber(clock.date)) * 1440 + at.minutes - clock.minutes;
-}
-
-function conflicts(desk: Desk, staff: string, start: Clock, minutes: number, except?: string): boolean {
-  return desk.bookings.some((x) => {
-    if (x.status !== "booked" || x.staff !== staff || x.id === except) return false;
-    const s = parseStamp(x.start);
-    if (!s || s.date !== start.date) return false;
-    return overlaps(start.minutes, start.minutes + minutes, s.minutes, s.minutes + x.minutes);
-  });
-}
-
-function slotProblem(b: Business, desk: Desk, clock: Clock, start: Clock, minutes: number, staff: string, except?: string): string | null {
-  const h = hoursOn(b, start.date);
-  if (!h) return `${b.short} is closed on ${fmtDate(start.date)}.`;
-  if (start.minutes < h[0] || start.minutes + minutes > h[1])
-    return `That runs outside opening hours (${fmtTime(h[0])} to ${fmtTime(h[1])} that day).`;
-  if (start.minutes % b.step !== 0 && b.step > 1) return `Times start every ${b.step} minutes.`;
-  const earliest = clock.minutes + LEAD_MINUTES[b.id];
-  if (start.date < clock.date || (start.date === clock.date && start.minutes < earliest))
-    return "That time has passed or is too soon to book.";
-  if (start.date > addDays(clock.date, 30)) return "Bookings open 30 days ahead.";
-  if (conflicts(desk, staff, start, minutes, except)) return `${staff} is already booked then.`;
-  return null;
-}
-
-const nextId = (desk: Desk, prefix: string) => {
-  desk.seq += 1;
-  return `${prefix}${desk.seq}`;
-};
-
-/* ═════════════════════════ availability ═════════════════════════ */
-
-export type Slot = { start: string; staff: string; label: string };
-
-export function openSlots(
-  desk: Desk,
-  clock: Clock,
-  service: Service,
-  opts: { day?: string; after?: number | null; staff?: string | null } = {},
-  limit = 6,
-): Slot[] {
-  const b = BUSINESSES[desk.biz];
-  const days = opts.day ? [opts.day] : [0, 1, 2, 3, 4, 5].map((i) => addDays(clock.date, i));
-  const people = opts.staff ? [opts.staff] : b.staff;
-  const found: Slot[] = [];
-  for (const date of days) {
-    const h = hoursOn(b, date);
-    if (!h) continue;
-    for (let m = h[0]; m + service.minutes <= h[1]; m += b.step) {
-      if (opts.after != null && m < opts.after) continue;
-      // Each time once, with whoever is free first.
-      const who = people.find((p) => !slotProblem(b, desk, clock, { date, minutes: m }, service.minutes, p));
-      if (!who) continue;
-      found.push({ start: stamp(date, m), staff: who, label: `${fmtDate(date)} ${fmtTime(m)}` });
-    }
-    if (!opts.day && found.length >= limit) break;
-  }
-  if (found.length <= limit) return found;
-  // Spread across the day rather than six slots fifteen minutes apart.
-  const stride = found.length / limit;
-  return Array.from({ length: limit }, (_, i) => found[Math.floor(i * stride)]);
-}
-
 /* ═════════════════════════ seeding ═════════════════════════ */
-
-const PEOPLE = [
-  "Andre", "Bianca", "Carlos", "Dee", "Elena", "Frankie", "Gabe", "Hector", "Isa", "Jo",
-  "Kev", "Luis", "Mari", "Nate", "Omar", "Paz", "Rudy", "Sofia", "Tavo", "Yvette",
-];
-
-function rng(seed: string) {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    h ^= seed.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return () => {
-    h += 0x6d2b79f5;
-    let t = h;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /**
  * A believable day already on the books, so the board looks like a
@@ -307,6 +95,11 @@ export function seedDesk(biz: BizId, clock: Clock): Desk {
   const person = () => PEOPLE[Math.floor(r() * PEOPLE.length)];
   const phone = () => `210555${String(100 + Math.floor(r() * 99)).padStart(4, "0")}`.slice(0, 10);
   const source = (): Source => (r() < 0.55 ? "phone" : r() < 0.5 ? "walk-in" : "web");
+
+  if (biz === "clinic") {
+    seedClinic(desk, clock);
+    return desk;
+  }
 
   if (biz === "barber" || biz === "roofing") {
     let days = 0;
@@ -407,8 +200,6 @@ export function seedDesk(biz: BizId, clock: Clock): Desk {
 }
 
 /* ═════════════════════════ the tools ═════════════════════════ */
-
-type Schema = { name: ToolName; description: string; input_schema: Record<string, unknown> };
 
 const S = {
   check_availability: {
@@ -540,40 +331,22 @@ const S = {
       required: ["urgency", "reason", "summary"],
     },
   },
-} satisfies Record<ToolName, Schema>;
+} satisfies Partial<Record<ToolName, Schema>>;
 
 const TOOLSETS: Record<BizId, ToolName[]> = {
   barber: ["check_availability", "book_appointment", "find_bookings", "change_booking", "cancel_booking", "notify_owner"],
   coffee: ["place_order", "update_order", "find_bookings", "notify_owner"],
   roofing: ["create_lead", "check_availability", "book_appointment", "find_bookings", "change_booking", "cancel_booking", "notify_owner"],
+  clinic: CLINIC_TOOLS,
 };
 
 export function toolsFor(biz: BizId): Schema[] {
-  return TOOLSETS[biz].map((n) => S[n]);
+  if (biz === "clinic") return TOOLSETS.clinic.map((n) => CLINIC_SCHEMAS[n]!);
+  return TOOLSETS[biz].map((n) => S[n as keyof typeof S]);
 }
 
 export function allowed(biz: BizId, name: string): name is ToolName {
   return (TOOLSETS[biz] as string[]).includes(name);
-}
-
-const fail = (desk: Desk, summary: string, error: string): ToolOutcome => ({
-  desk,
-  ok: false,
-  result: { ok: false, error },
-  summary,
-});
-
-function bookingView(x: Booking, clock: Clock) {
-  return {
-    booking_id: x.id,
-    service: x.service,
-    start: x.start,
-    when: fmtWhen(x.start, clock.date),
-    staff: x.staff,
-    minutes: x.minutes,
-    price: money(x.price),
-    status: x.status,
-  };
 }
 
 /** Resolve one order line against the menu, or say what's wrong with it. */
@@ -649,6 +422,7 @@ export function runTool(desk0: Desk, name: string, input: unknown, clock: Clock)
   const a = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
 
   if (!allowed(desk.biz, name)) return fail(desk, `${name} — not available here`, `No tool called ${name} at ${b.name}.`);
+  if (desk.biz === "clinic") return runClinicTool(desk, name, a, clock);
 
   switch (name) {
     case "check_availability": {
@@ -937,6 +711,11 @@ export function runTool(desk0: Desk, name: string, input: unknown, clock: Clock)
 
 /** What this conversation has already done, so a follow-up can refer to it. */
 export function sessionNotes(desk: Desk, clock: Clock): string {
+  if (desk.biz === "clinic") {
+    const lines = clinicNotes(desk, clock);
+    for (const al of desk.alerts.filter((y) => y.at >= stamp(clock.date, 0))) lines.push(`- Nurse alerted (${al.urgency}): ${al.reason}.`);
+    return lines.length ? lines.join("\n") : "- Nothing yet. No one has been verified.";
+  }
   const lines: string[] = [];
   for (const x of desk.bookings.filter((y) => y.source === "aide"))
     lines.push(`- Booking ${x.id}: ${x.service} ${fmtWhen(x.start, clock.date)} with ${x.staff} for ${x.name}, ${fmtPhone(x.phone)} (${x.status}).`);
@@ -964,6 +743,12 @@ const okSource = (x: unknown) => x === "aide" || x === "phone" || x === "walk-in
  */
 export function sanitizeDesk(x: unknown, biz: BizId): Desk | null {
   if (!isObj(x) || x.biz !== biz || !okNum(x.seq)) return null;
+  let clinic: ClinicState | undefined;
+  if (biz === "clinic") {
+    const c = sanitizeClinic(x.clinic);
+    if (!c) return null;
+    clinic = c;
+  }
   const { bookings, orders, leads, alerts } = x;
   if (![bookings, orders, leads, alerts].every(Array.isArray)) return null;
   const B = bookings as unknown[];
@@ -983,7 +768,9 @@ export function sanitizeDesk(x: unknown, biz: BizId): Desk | null {
       okStr(y.phone, 12) &&
       okNum(y.price) &&
       (y.status === "booked" || y.status === "cancelled") &&
-      okSource(y.source),
+      okSource(y.source) &&
+      (y.patientId === undefined || okStr(y.patientId, 12)) &&
+      (y.reason === undefined || okStr(y.reason, 80)),
   );
   const goodO = O.every(
     (y) =>
@@ -1032,7 +819,8 @@ export function sanitizeDesk(x: unknown, biz: BizId): Desk | null {
       (y.urgency === "urgent" || y.urgency === "normal") &&
       okStr(y.reason, 60) &&
       okStr(y.summary, 240) &&
-      !!parseStamp(y.at),
+      !!parseStamp(y.at) &&
+      (y.to === undefined || okStr(y.to, 30)),
   );
   if (!goodB || !goodO || !goodL || !goodA) return null;
   return structuredClone({
@@ -1042,11 +830,13 @@ export function sanitizeDesk(x: unknown, biz: BizId): Desk | null {
     leads: L as Lead[],
     alerts: A as Alert[],
     seq: Math.floor(x.seq as number),
+    ...(clinic ? { clinic } : {}),
   });
 }
 
 /** The services and menu as the model reads them. */
 export function priceList(b: Business): string {
+  if (b.id === "clinic") return clinicPrices();
   if (b.menu) {
     const menu = b.menu
       .map((m) => `- ${m.name}: ${m.sizes ? m.sizes.map((s) => `${s.label} ${cents(s.price)}`).join(", ") : cents(m.price ?? 0)}`)
