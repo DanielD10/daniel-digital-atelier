@@ -255,7 +255,32 @@ export default function ChartDesk() {
     ? `${chart.patient}, ${chart.age}. Allergies: ${chart.allergies.length ? chart.allergies.join(", ") : "none on file"}. Medicines: ${chart.meds.length ? chart.meds.join(", ") : "none"}. Reads best in ${chart.lang === "es" ? "Spanish" : "English"}. Pharmacy: ${chart.pharmacy}.`
     : "";
 
-  if (!chart) return <section className="aide-chart" aria-label="Chart notes" ref={box} />;
+  /* The heading is the same for everyone, so it's in the page from the
+     start; the visit and the draft wait for the browser's clock. */
+  const head = (
+    <header className="cd-head">
+      <p className="aide-eyebrow">After the visit</p>
+      <h2 className="cd-title">The note drafts itself. The doctor signs it.</h2>
+      <p className="cd-lede">
+        The part of the day doctors hate most is the hour after it, typing up visits. Here the visit goes in and a draft
+        comes out: the note, the code, her instructions in the language she reads, and the note for her job.{" "}
+        <strong>Every line points to the moment it came from, the checks run in code, and nothing reaches her chart until
+        the doctor signs.</strong>
+      </p>
+      <p className={`aide-mode aide-mode-${live}`}>
+        <span className="aide-mode-dot" aria-hidden="true" />
+        {live === "on" ? "Live · edit the visit and redraft" : live === "off" ? "Replay · the draft is written in advance, the checks run here" : "Connecting"}
+      </p>
+    </header>
+  );
+
+  if (!chart)
+    return (
+      <section className="aide-chart" aria-label="Chart notes, live demo" ref={box}>
+        {head}
+        <div className="cd-grid cd-wait" />
+      </section>
+    );
 
   const rowProps = { active, editable: phase === "draft", visit, chartLine, onPick: setActive, onHover: setHover };
   const list = steps(visit.length, chart);
@@ -264,20 +289,7 @@ export default function ChartDesk() {
 
   return (
     <section className="aide-chart" aria-label="Chart notes, live demo" ref={box}>
-      <header className="cd-head">
-        <p className="aide-eyebrow">After the visit</p>
-        <h2 className="cd-title">The note drafts itself. The doctor signs it.</h2>
-        <p className="cd-lede">
-          The part of the day doctors hate most is the hour after it, typing up visits. Here the visit goes in and a draft
-          comes out: the note, the code, her instructions in the language she reads, and the note for her job.{" "}
-          <strong>Every line points to the moment it came from, the checks run in code, and nothing reaches her chart
-          until the doctor signs.</strong>
-        </p>
-        <p className={`aide-mode aide-mode-${live}`}>
-          <span className="aide-mode-dot" aria-hidden="true" />
-          {live === "on" ? "Live · edit the visit and redraft" : "Replay · the draft is written in advance, the checks run here"}
-        </p>
-      </header>
+      {head}
 
       <div className="cd-grid">
         {/* ── The visit ── */}

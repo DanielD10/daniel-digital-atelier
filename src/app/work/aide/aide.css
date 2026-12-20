@@ -786,6 +786,7 @@
   min-height: 200px;
 }
 .cd-head { max-width: 920px; margin: 0 0 22px; }
+.cd-wait { min-height: 560px; }
 .cd-title {
   font-family: var(--f-display);
   font-weight: 400;
