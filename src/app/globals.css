@@ -3489,10 +3489,15 @@ body[data-racing] .mast {
    accent follows the tapped unit's finish via --nx-accent. */
 
 .art-nertia {
-  /* the real Drop 001 lineup, cropped from the product sheet */
+  /* The real Drop 001 lineup, cropped from the product sheet. The
+     crop is only 976px across and this card is about 1,300px wide
+     on a laptop (more on a phone, at three device pixels per CSS
+     pixel), so it was being stretched and looked soft. This copy is
+     upscaled 4x with Real-ESRGAN, blended a quarter back toward the
+     original so the skin keeps its grain, then sized to 2400px. */
   background:
     linear-gradient(180deg, rgba(5, 4, 4, 0.1), rgba(5, 4, 4, 0.3)),
-    url("/images/nertia/lineup-models.webp") center 20% / cover no-repeat,
+    url("/images/nertia/lineup-models-hd.webp") center 20% / cover no-repeat,
     #070605;
 }
 

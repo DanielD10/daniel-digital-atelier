@@ -90,7 +90,7 @@ export default function NertiaOverview() {
         </header>
         <figure className="nxo-hero">
           <img
-            src="/images/nertia/lineup-models.webp"
+            src="/images/nertia/lineup-models-hd.webp"
             alt="Drop 001 lineup: runners in iridescent NERTIA singlets and shorts across the seven finishes."
             width={976}
             height={670}
