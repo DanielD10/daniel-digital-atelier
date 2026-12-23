@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Masthead from "@/components/Masthead";
+import Grid from "@/components/nexus/Grid";
 import NexusConsole from "@/components/nexus/NexusConsole";
 import { getProject } from "@/lib/projects";
 import { resolveDemo } from "@/lib/nexus/resolve";
@@ -52,14 +53,19 @@ export default async function NexusPage() {
       <Masthead />
       <main id="main">
         <section className="nex-hero">
-          <Link className="back" href="/work">← All work</Link>
-          <p className="nex-eyebrow">02 — Data intelligence</p>
-          <h1 className="nex-title">NEXUS</h1>
-          <p className="nex-standfirst">
-            Every analytics tool makes you ask the question. <strong>This one asks them
-            all first</strong>, ranks what it finds by how much it should change your
-            mind, and opens the rows behind every claim.
-          </p>
+          <div className="nex-hero-inner">
+            <Link className="back" href="/work">← All work</Link>
+            <p className="nex-eyebrow">02 — Data intelligence</p>
+            <div className="nex-hero-row">
+              <h1 className="nex-title">NEXUS</h1>
+              <p className="nex-standfirst">
+                Every analytics tool makes you ask the question. <strong>This one asks them
+                all first</strong>, ranks what it finds by how much it should change your
+                mind, and opens the rows behind every claim.
+              </p>
+            </div>
+          </div>
+          <Grid />
         </section>
 
         <section className="nex-thesis">

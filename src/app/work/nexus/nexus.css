@@ -1,85 +1,260 @@
 /*
-  NEXUS — instrument panel.
+  NEXUS — instrument panel, as a hologram.
 
-  A dark green cockpit rather than a document. The rules that hold it
-  together: hairlines never compete with data, the signal green is spent
-  only on things that are actually signal, and every number is set in
-  tabular figures so columns of them line up and a changing value does
-  not reflow its neighbours.
+  The page is the cover come to life: a black void, a grid that runs to
+  a lit horizon, and the instrument's panels standing over it as glass
+  with light in the edges. The rules that hold it together are the old
+  ones, kept: hairlines never compete with data, the signal green is
+  spent only on things that are actually signal, and every number is
+  set in tabular figures so columns of them line up and a changing value
+  does not reflow its neighbours. Light goes on edges, marks and labels,
+  never behind running text, so the glow never costs a word its
+  contrast.
 */
 
 .nex {
-  --nex-void: #03100b;
-  --nex-ink: #061811;
-  --nex-panel: #09231a;
-  --nex-raise: #0d2f22;
+  --nex-void: #010604;
+  /* Glass: dark enough to read through, clear enough that the floor
+     shows behind it. */
+  --nex-ink: rgba(3, 17, 11, 0.66);
+  --nex-panel: rgba(6, 26, 18, 0.74);
+  --nex-raise: rgba(57, 255, 159, 0.07);
+  /* For what must not show anything through it: a sticky table head
+     over rows scrolling under it, a field being typed into. */
+  --nex-solid: #04140d;
 
-  --nex-line: rgba(96, 214, 160, 0.13);
-  --nex-line-2: rgba(96, 214, 160, 0.26);
+  --nex-line: rgba(57, 255, 159, 0.14);
+  --nex-line-2: rgba(57, 255, 159, 0.3);
 
-  --nex-text: #e4f3eb;
-  --nex-dim: #8bb2a0;
-  --nex-faint: #527766;
+  --nex-text: #e8fff4;
+  --nex-dim: #9cc6b2;
+  /* Lifted from #527766, which measured 3.7:1 on the old panels: small
+     print is still print. This is 5.8:1 on the glass. */
+  --nex-faint: #6b9884;
 
-  --nex-signal: #38e09b;
-  --nex-signal-dim: rgba(56, 224, 155, 0.16);
-  --nex-warn: #efb752;
+  --nex-signal: #39ff9f;
+  --nex-signal-dim: rgba(57, 255, 159, 0.16);
+  --nex-warn: #ffb347;
   --nex-alert: #ff6f5e;
-  --nex-cool: #58bdea;
+  --nex-cool: #5fd4ff;
+
+  /* Light, as rgb triplets, so a panel can take another colour and
+     every edge, glow and corner on it follows. */
+  --nex-holo: 57, 255, 159;
+  --nex-holo-core: 226, 255, 240;
+  --nex-glow-text: 0 0 10px rgba(57, 255, 159, 0.5);
 
   --nex-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --nex-r: 3px;
 
-  background: var(--nex-void);
+  background:
+    radial-gradient(70% 46% at 50% 0%, rgba(57, 255, 159, 0.07), transparent 72%),
+    var(--nex-void);
   color: var(--nex-text);
   font-family: var(--f-micro);
   font-variant-numeric: tabular-nums;
+  /* The floor and its grid are drawn wider than the column; clip keeps
+     them from adding a sideways scroll without making a scroll box,
+     which would break the sticky rail. */
+  overflow-x: clip;
 }
+
+.nex ::selection { background: rgba(57, 255, 159, 0.32); color: #ffffff; }
+/* Fields light their own frame when focused; everything else you can
+   tab to gets this ring. */
+.nex :is(button, a, summary):focus-visible {
+  outline: 2px solid #8affc8;
+  outline-offset: 3px;
+  box-shadow: 0 0 14px rgba(57, 255, 159, 0.55);
+}
+.nex :is(input, textarea) { caret-color: var(--nex-signal); }
 
 /* ───────────── case study framing ───────────── */
 
-.nex-hero {
-  padding: clamp(72px, 11vh, 132px) var(--gut) clamp(40px, 6vh, 72px);
+.nex-hero { position: relative; }
+.nex-hero-inner {
+  position: relative;
+  z-index: 1;
   max-width: 1500px;
   margin: 0 auto;
+  padding: clamp(72px, 11vh, 132px) var(--gut) 0;
 }
+.nex .back { color: var(--nex-dim); border-bottom-color: rgba(57, 255, 159, 0.3); }
+.nex .back:hover { color: var(--nex-signal); border-bottom-color: var(--nex-signal); }
 .nex-eyebrow {
   font-size: var(--t-micro);
   letter-spacing: var(--track-micro);
   text-transform: uppercase;
   color: var(--nex-signal);
+  text-shadow: var(--nex-glow-text);
   margin: 0 0 20px;
+}
+/* The name and the claim both stand on the horizon. */
+.nex-hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 22px clamp(32px, 5vw, 96px);
 }
 .nex-title {
   font-family: var(--f-display);
   font-size: clamp(52px, 11vw, 150px);
   line-height: 0.88;
   letter-spacing: -0.02em;
-  margin: 0 0 24px;
-  color: var(--nex-text);
+  margin: 0;
+  color: #f2fff8;
+  /* A white-hot core and green light around it: the strokes read as
+     tubes, the hairlines included. */
+  text-shadow:
+    0 0 1px rgba(255, 255, 255, 0.85),
+    0 0 10px rgba(57, 255, 159, 0.55),
+    0 0 30px rgba(57, 255, 159, 0.36),
+    0 0 76px rgba(57, 255, 159, 0.24);
 }
 .nex-standfirst {
-  font-size: clamp(17px, 2vw, 23px);
+  font-size: clamp(17px, 1.7vw, 22px);
   line-height: 1.5;
-  max-width: 44ch;
+  max-width: 40ch;
   color: var(--nex-dim);
   margin: 0;
 }
 .nex-standfirst strong { color: var(--nex-text); font-weight: 500; }
 
+/* ───────────── the grid ───────────── */
+
+.nex-grid {
+  position: relative;
+  height: clamp(200px, 24vw, 340px);
+  margin-top: clamp(30px, 4.5vh, 52px);
+  pointer-events: none;
+}
+/* Light coming off the horizon, into the sky and onto the floor. */
+.nex-grid-bloom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -150px;
+  height: 300px;
+  background: radial-gradient(48% 50% at 50% 50%, rgba(57, 255, 159, 0.15), transparent 72%);
+}
+.nex-grid-floor {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+/* Into the dark at the near edge, so the floor runs out under the
+   reading rather than stopping at a line. */
+.nex-grid-floor::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 48%, var(--nex-void) 97%);
+}
+/* A flat floor tipped back from the horizon. Only the first ~380px of
+   it lie between the horizon and the viewer at this angle, so that is
+   all of it there is. It is no wider than the window: perspective only
+   ever spreads the floor outward from the vanishing point, so anything
+   beyond the window's width at the horizon is off screen at every
+   depth, and a phone shouldn't hold a texture the size of a cinema
+   screen to draw a strip of floor. */
+.nex-grid-plane {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 440px;
+  transform-origin: 50% 0;
+  transform: perspective(520px) rotateX(74deg);
+  background-image:
+    linear-gradient(rgba(57, 255, 159, 0.62) 1.5px, transparent 1.5px),
+    linear-gradient(90deg, rgba(57, 255, 159, 0.62) 1.5px, transparent 1.5px);
+  background-size: 48px 48px;
+  background-position: 0 10px, 16px 0;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.4) 6%, #000 40%);
+  mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.4) 6%, #000 40%);
+}
+.nex-grid-horizon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(57, 255, 159, 0.85) 16%, #c8ffe6 50%, rgba(57, 255, 159, 0.85) 84%, transparent);
+  box-shadow: 0 0 16px 3px rgba(57, 255, 159, 0.5), 0 0 80px 24px rgba(57, 255, 159, 0.14);
+}
+
+/* The light cycles. Each ride is one route drawn three times: a blurred
+   wall of light, the wall itself, and a short white-hot tip that runs
+   ahead of it. pathLength="1" makes the arithmetic the same for every
+   route: the wall's dash grows from nothing to the whole path, and the
+   tip is a 1.4% dash whose end sits wherever the wall's does. */
+/* Drawn in plane units with the vanishing point at x=2000, so the
+   drawing is centred on the plane whatever its width. */
+.nex-trails { position: absolute; left: 50%; top: 0; margin-left: -2000px; overflow: visible; }
+.nex-trails--narrow { display: none; }
+.nex-ride path { fill: none; stroke-linejoin: miter; stroke-linecap: butt; }
+.nex-ride-glow { stroke: #39ff9f; stroke-width: 22; opacity: 0.7; }
+.nex-ride-wall { stroke: #c8ffe4; stroke-width: 6; }
+.nex-ride-tip { stroke: #ffffff; stroke-width: 7; }
+.nex-ride--amber .nex-ride-glow { stroke: #ff9f2e; opacity: 0.85; }
+.nex-ride--amber .nex-ride-wall { stroke: #ffe2b8; }
+.nex-ride-glow,
+.nex-ride-wall {
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 0;
+  animation: nex-ride var(--ride-time) linear var(--ride-delay) both;
+}
+.nex-ride-tip {
+  stroke-dasharray: 0.014 2;
+  stroke-dashoffset: -0.986;
+  animation: nex-ride-tip var(--ride-time) linear var(--ride-delay) both;
+}
+@keyframes nex-ride {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes nex-ride-tip {
+  from { stroke-dashoffset: 0.014; }
+  to { stroke-dashoffset: -0.986; }
+}
+
+@media (max-width: 760px) {
+  .nex-trails--wide { display: none; }
+  .nex-trails--narrow { display: block; }
+  .nex-grid-bloom { top: -110px; height: 220px; }
+}
+
 .nex-thesis {
   max-width: 1500px;
   margin: 0 auto;
-  padding: 0 var(--gut) clamp(48px, 7vh, 88px);
+  padding: clamp(8px, 2vh, 24px) var(--gut) clamp(56px, 8vh, 96px);
   display: grid;
-  gap: clamp(20px, 3vw, 44px);
+  gap: clamp(26px, 3vw, 44px);
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+/* Each point hangs off a lit trace, like a line on the floor. */
+.nex-thesis-item {
+  position: relative;
+  padding-top: 16px;
+  border-top: 1px solid rgba(57, 255, 159, 0.2);
+}
+.nex-thesis-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -1px;
+  width: 30px;
+  height: 2px;
+  background: #c8ffe6;
+  box-shadow: 0 0 8px rgba(57, 255, 159, 0.95), 0 0 20px rgba(57, 255, 159, 0.5);
 }
 .nex-thesis-item h3 {
   font-size: var(--t-micro);
   letter-spacing: var(--track-micro);
   text-transform: uppercase;
   color: var(--nex-signal);
+  text-shadow: var(--nex-glow-text);
   margin: 0 0 10px;
   font-weight: 500;
 }
@@ -90,6 +265,62 @@
   color: var(--nex-dim);
 }
 
+/* ───────────── holograms ───────────── */
+
+/*
+  Every panel is the same piece of glass: a tint you can see the floor
+  through, scan lines too faint to read as anything but texture, an
+  edge with light in it, and a glow that falls off around it. Panels
+  set --holo to change the colour of their light; everything below
+  follows it. The scan lines live in the background, under the words,
+  never over them.
+*/
+.nex-head, .nex-brief, .nex-ask, .nex-result, .nex-find, .nex-qual, .nex-rail,
+.nex-issue-rows, .nex-lock, .nex-beyond, .nex-howto, .nex-care, .nex-since,
+.nex-join, .nex-conn, .nex-watch {
+  --holo: var(--nex-holo);
+  --holo-core: var(--nex-holo-core);
+  position: relative;
+  /* --holo-edge and --holo-glow are how a panel brightens: hovering a
+     finding, typing into the question bar. */
+  border: 1px solid rgba(var(--holo), var(--holo-edge, 0.42));
+  border-radius: var(--nex-r);
+  background:
+    repeating-linear-gradient(180deg, rgba(var(--holo), 0.026) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, rgba(var(--holo), 0.075), rgba(var(--holo), 0.022) 55%, rgba(var(--holo), 0.05)),
+    rgba(2, 12, 8, 0.7);
+  box-shadow:
+    0 0 0 1px rgba(var(--holo), 0.05),
+    0 0 26px -6px rgba(var(--holo), var(--holo-glow, 0.36)),
+    inset 0 0 30px -12px rgba(var(--holo), 0.34),
+    inset 0 1px 0 rgba(var(--holo), 0.16);
+}
+
+/* The frame: four lit corners in one layer, so no panel needs markup
+   for them. They sit just outside the edge, the way the cover's do. */
+.nex-head::before, .nex-brief::before, .nex-result::before, .nex-find::before,
+.nex-qual::before, .nex-rail::before, .nex-lock::before, .nex-beyond::before,
+.nex-care::before, .nex-since::before, .nex-conn::before, .nex-watch::before {
+  --k: rgb(var(--holo-core));
+  --l: 15px;
+  --t: 2px;
+  content: "";
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--k), var(--k)) 0 0 / var(--l) var(--t),
+    linear-gradient(var(--k), var(--k)) 0 0 / var(--t) var(--l),
+    linear-gradient(var(--k), var(--k)) 100% 0 / var(--l) var(--t),
+    linear-gradient(var(--k), var(--k)) 100% 0 / var(--t) var(--l),
+    linear-gradient(var(--k), var(--k)) 0 100% / var(--l) var(--t),
+    linear-gradient(var(--k), var(--k)) 0 100% / var(--t) var(--l),
+    linear-gradient(var(--k), var(--k)) 100% 100% / var(--l) var(--t),
+    linear-gradient(var(--k), var(--k)) 100% 100% / var(--t) var(--l);
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 3px rgba(var(--holo), 0.95)) drop-shadow(0 0 9px rgba(var(--holo), 0.5));
+}
+
 /* ───────────── console shell ───────────── */
 
 .nex-console {
@@ -97,6 +328,31 @@
   margin: 0 auto;
   padding: 0 var(--gut) clamp(60px, 9vh, 120px);
   position: relative;
+  /* Its own stack, so the floor below can sit under the panels without
+     dropping behind the page's background. */
+  isolation: isolate;
+}
+/* The floor again, seen from overhead now: a faint grid under the whole
+   instrument, rising out of the dark at the top and sinking back into
+   it at the bottom. Drawn the full width of the window, not the
+   column. */
+.nex-console::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -140px;
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
+  margin-left: -50vw;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(57, 255, 159, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(57, 255, 159, 0.055) 1px, transparent 1px);
+  background-size: 48px 48px;
+  background-position: 50% 0;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 360px, #000 calc(100% - 240px), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 360px, #000 calc(100% - 240px), transparent 100%);
 }
 .nex-console.is-drag::after {
   content: "Drop it";
@@ -105,13 +361,15 @@
   z-index: 40;
   border: 1px dashed var(--nex-signal);
   border-radius: 6px;
-  background: rgba(3, 16, 11, 0.92);
+  background: rgba(1, 8, 5, 0.92);
+  box-shadow: inset 0 0 60px -10px rgba(57, 255, 159, 0.45), 0 0 30px -4px rgba(57, 255, 159, 0.5);
   display: grid;
   place-content: center;
   font-size: var(--t-micro);
   letter-spacing: var(--track-micro);
   text-transform: uppercase;
   color: var(--nex-signal);
+  text-shadow: var(--nex-glow-text);
 }
 
 .nex-head {
@@ -120,9 +378,8 @@
   align-items: center;
   gap: 18px 28px;
   padding: 18px 20px;
-  border: 1px solid var(--nex-line);
-  border-radius: var(--nex-r);
-  background: linear-gradient(180deg, var(--nex-panel), var(--nex-ink));
+  /* The master readout: the brightest edge on the page. */
+  --holo-edge: 0.58;
 }
 /* row-gap matters once the tags wrap: a long filename plus three
    tags will not sit on one phone line, and dropping them to a
@@ -130,8 +387,8 @@
 .nex-head-id { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
 .nex-head-dot {
   width: 6px; height: 6px; border-radius: 50%;
-  background: var(--nex-signal);
-  box-shadow: 0 0 0 3px var(--nex-signal-dim);
+  background: #d6ffec;
+  box-shadow: 0 0 0 3px var(--nex-signal-dim), 0 0 10px var(--nex-signal), 0 0 22px rgba(57, 255, 159, 0.6);
   flex: none;
 }
 .nex-head-name {
@@ -155,7 +412,8 @@
   padding: 3px 7px;
   border: 1px solid var(--nex-line-2);
   border-radius: 2px;
-  color: var(--nex-faint);
+  color: var(--nex-dim);
+  box-shadow: inset 0 0 8px -3px rgba(57, 255, 159, 0.45);
   flex: none;
 }
 .nex-tag--warn { color: var(--nex-warn); border-color: rgba(239, 183, 82, 0.35); }
@@ -173,6 +431,7 @@
   font-family: var(--nex-mono);
   font-size: 15px;
   color: var(--nex-text);
+  text-shadow: 0 0 12px rgba(57, 255, 159, 0.4);
 }
 .nex-head-acts { margin-left: auto; display: flex; gap: 8px; }
 
@@ -185,16 +444,34 @@
   text-transform: uppercase;
   padding: 9px 16px;
   border-radius: 2px;
-  border: 1px solid var(--nex-signal);
-  background: var(--nex-signal-dim);
-  color: var(--nex-signal);
+  border: 1px solid rgba(57, 255, 159, 0.85);
+  background: rgba(57, 255, 159, 0.09);
+  color: #8dffc9;
+  text-shadow: 0 0 8px rgba(57, 255, 159, 0.55);
+  box-shadow: 0 0 14px -4px rgba(57, 255, 159, 0.65), inset 0 0 14px -6px rgba(57, 255, 159, 0.6);
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
-.nex-btn:hover:not(:disabled) { background: var(--nex-signal); color: var(--nex-void); }
+.nex-btn:hover:not(:disabled) {
+  background: var(--nex-signal);
+  color: #01140b;
+  text-shadow: none;
+  box-shadow: 0 0 20px rgba(57, 255, 159, 0.6), 0 0 54px -10px rgba(57, 255, 159, 0.55);
+}
 .nex-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.nex-btn--ghost { border-color: var(--nex-line-2); background: none; color: var(--nex-dim); }
-.nex-btn--ghost:hover:not(:disabled) { background: var(--nex-raise); color: var(--nex-text); }
+.nex-btn--ghost {
+  border-color: var(--nex-line-2);
+  background: rgba(57, 255, 159, 0.02);
+  color: var(--nex-dim);
+  text-shadow: none;
+  box-shadow: none;
+}
+.nex-btn--ghost:hover:not(:disabled) {
+  border-color: rgba(57, 255, 159, 0.75);
+  background: rgba(57, 255, 159, 0.08);
+  color: var(--nex-text);
+  box-shadow: 0 0 16px -4px rgba(57, 255, 159, 0.55);
+}
 .nex-btn--wide { width: 100%; padding: 14px; }
 
 .nex-busy {
@@ -202,13 +479,15 @@
   margin: 14px 0 0;
   font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
   color: var(--nex-signal);
+  text-shadow: var(--nex-glow-text);
 }
 .nex-busy-bar {
   width: 56px; height: 1px; background: var(--nex-line-2); position: relative; overflow: hidden;
 }
 .nex-busy-bar::after {
   content: ""; position: absolute; inset: 0; width: 40%;
-  background: var(--nex-signal);
+  background: #c8ffe6;
+  box-shadow: 0 0 8px var(--nex-signal);
   animation: nex-scan 1.1s ease-in-out infinite;
 }
 @keyframes nex-scan {
@@ -231,9 +510,6 @@
 .nex-brief {
   margin-top: 14px;
   padding: 22px 24px;
-  border: 1px solid var(--nex-line);
-  border-radius: var(--nex-r);
-  background: var(--nex-ink);
 }
 .nex-brief-text p {
   margin: 0 0 14px;
@@ -261,13 +537,13 @@
   align-items: center;
   gap: 12px;
   padding: 10px 12px 10px 18px;
-  border: 1px solid var(--nex-line);
-  border-radius: var(--nex-r);
-  background: var(--nex-ink);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
-.nex-ask:focus-within { border-color: var(--nex-line-2); }
+/* Typing into it lights it up. */
+.nex-ask:focus-within { --holo-edge: 0.8; --holo-glow: 0.55; }
 .nex-ask-label {
   font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--nex-signal);
+  text-shadow: var(--nex-glow-text);
   flex: none;
 }
 .nex-ask-input {
@@ -283,12 +559,13 @@
 .nex-ask-input::placeholder { color: var(--nex-faint); }
 .nex-ask-input:focus { outline: none; }
 
+/* An answer to the reader's own question is lit in the cool colour,
+   so it never reads as one of the findings the panel volunteered. */
 .nex-result {
+  --holo: 95, 212, 255;
+  --holo-core: 214, 246, 255;
   margin-top: 14px;
   padding: 20px 22px;
-  border: 1px solid var(--nex-line-2);
-  border-radius: var(--nex-r);
-  background: var(--nex-panel);
 }
 .nex-result-q { margin: 0 0 4px; font-size: 17px; font-weight: 500; }
 .nex-result-stmt {
@@ -311,7 +588,9 @@
   grid-template-columns: minmax(0, 1fr) 340px;
   align-items: start;
 }
-.nex-stack { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+/* Room between the panels, so each reads as its own piece of glass and
+   one frame's corners don't run into the next one's. */
+.nex-stack { min-width: 0; display: flex; flex-direction: column; gap: 22px; }
 .nex-stack-title {
   display: flex; flex-direction: column; gap: 5px;
   margin: 0 0 2px;
@@ -319,20 +598,28 @@
   letter-spacing: var(--track-micro);
   text-transform: uppercase;
   color: var(--nex-signal);
+  text-shadow: var(--nex-glow-text);
   font-weight: 500;
 }
 .nex-stack-sub {
-  font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--nex-faint);
+  font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--nex-faint); text-shadow: none;
 }
 .nex-empty {
-  padding: 28px; border: 1px dashed var(--nex-line); border-radius: var(--nex-r);
+  padding: 28px; border: 1px dashed rgba(57, 255, 159, 0.36); border-radius: var(--nex-r);
+  background: rgba(2, 12, 8, 0.6);
   color: var(--nex-dim); font-size: 14px; line-height: 1.6; margin: 0;
 }
+/* The rail scrolls on its own, and a scroll box clips whatever spills
+   past it, which is exactly where the panels' glow and corners sit.
+   Padding gives them room inside it; the negative margin puts the
+   panels back where they were. */
 .nex-aside {
-  position: sticky; top: 90px;
+  position: sticky; top: 76px;
   display: flex; flex-direction: column; gap: 20px;
-  max-height: calc(100vh - 110px);
+  max-height: calc(100vh - 82px);
   overflow-y: auto;
+  padding: 14px;
+  margin: -14px;
   scrollbar-width: thin;
   scrollbar-color: var(--nex-line-2) transparent;
 }
@@ -340,13 +627,10 @@
 /* ───────────── finding card ───────────── */
 
 .nex-find {
-  border: 1px solid var(--nex-line);
-  border-radius: var(--nex-r);
-  background: var(--nex-ink);
   padding: 18px 20px;
-  transition: border-color 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-.nex-find:hover { border-color: var(--nex-line-2); }
+.nex-find:hover { --holo-edge: 0.72; --holo-glow: 0.52; }
 .nex-find--paradox { border-left: 2px solid var(--nex-signal); }
 .nex-find--gap, .nex-find--outlier { border-left: 2px solid var(--nex-warn); }
 
@@ -356,14 +640,15 @@
 }
 .nex-find-kind {
   font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--nex-dim);
-  padding: 3px 8px; border: 1px solid var(--nex-line); border-radius: 2px;
+  color: #aef5d2;
+  padding: 3px 8px; border: 1px solid rgba(57, 255, 159, 0.34); border-radius: 2px;
+  box-shadow: inset 0 0 8px -3px rgba(57, 255, 159, 0.5);
 }
 .nex-find-spacer { flex: 1; }
 .nex-find-conf { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--nex-faint); }
 
-.nex-impact { width: 18px; height: 18px; flex: none; }
-.nex-impact-track { fill: none; stroke: var(--nex-line); stroke-width: 2; }
+.nex-impact { width: 18px; height: 18px; flex: none; overflow: visible; filter: drop-shadow(0 0 3px rgba(57, 255, 159, 0.85)); }
+.nex-impact-track { fill: none; stroke: var(--nex-line-2); stroke-width: 2; }
 .nex-impact-fill { fill: none; stroke: var(--nex-signal); stroke-width: 2; stroke-linecap: round; }
 
 .nex-find-head {
@@ -372,26 +657,37 @@
   line-height: 1.3;
   font-weight: 500;
   letter-spacing: -0.012em;
+  color: #f2fff8;
+  text-shadow: 0 0 22px rgba(57, 255, 159, 0.22);
 }
 .nex-find-cols { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
 .nex-chip {
   font-family: var(--nex-mono); font-size: 10.5px;
   padding: 3px 7px; border-radius: 2px;
-  background: var(--nex-raise); color: var(--nex-dim);
+  background: rgba(57, 255, 159, 0.06); color: #aef5d2;
+  box-shadow: inset 0 0 0 1px rgba(57, 255, 159, 0.22);
 }
 
 .nex-find-chart { margin-bottom: 14px; }
-.nex-chart { width: 100%; height: 88px; display: block; }
+.nex-chart { width: 100%; height: 88px; display: block; overflow: visible; }
 .nex-chart--signal { color: var(--nex-signal); }
 .nex-chart--warn { color: var(--nex-warn); }
 .nex-chart--cool { color: var(--nex-cool); }
+/* The line is drawn as light: a white-hot core in the chart's colour,
+   with the colour itself as the glow around it. */
+.nex-chart path[stroke] {
+  stroke: color-mix(in srgb, currentColor 45%, #ffffff);
+  stroke-width: 1.6px;
+  filter: drop-shadow(0 0 2px currentColor) drop-shadow(0 0 7px currentColor);
+}
 .nex-chart-level {
-  stroke: currentColor; stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.5;
+  stroke: currentColor; stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.6;
   vector-effect: non-scaling-stroke;
 }
 .nex-chart-marker {
-  stroke: var(--nex-warn); stroke-width: 1; opacity: 0.75;
+  stroke: #ffd29a; stroke-width: 1.5; opacity: 1;
   vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 3px var(--nex-warn)) drop-shadow(0 0 8px rgba(255, 159, 46, 0.7));
 }
 .nex-find-axis {
   display: flex; justify-content: space-between; gap: 8px;
@@ -411,11 +707,19 @@
 }
 .nex-div-track { position: relative; height: 15px; }
 .nex-div-axis {
-  position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--nex-line-2);
+  position: absolute; left: 50%; top: 0; bottom: 0; width: 1px;
+  background: rgba(57, 255, 159, 0.6);
+  box-shadow: 0 0 6px rgba(57, 255, 159, 0.7);
 }
 .nex-div-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 1px; }
-.nex-div-bar.is-pos { background: var(--nex-signal); opacity: 0.78; }
-.nex-div-bar.is-neg { background: var(--nex-alert); opacity: 0.72; }
+.nex-div-bar.is-pos {
+  background: linear-gradient(90deg, rgba(57, 255, 159, 0.45), rgba(57, 255, 159, 0.9));
+  box-shadow: 0 0 10px rgba(57, 255, 159, 0.55), inset 0 0 0 1px rgba(196, 255, 227, 0.65);
+}
+.nex-div-bar.is-neg {
+  background: linear-gradient(270deg, rgba(255, 111, 94, 0.45), rgba(255, 111, 94, 0.9));
+  box-shadow: 0 0 10px rgba(255, 111, 94, 0.5), inset 0 0 0 1px rgba(255, 205, 196, 0.6);
+}
 .nex-div-value {
   font-family: var(--nex-mono); font-size: 11.5px; color: var(--nex-dim); text-align: right;
 }
@@ -427,8 +731,16 @@
   font-size: 12px; color: var(--nex-dim);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.nex-bars-track { height: 15px; background: var(--nex-raise); border-radius: 1px; overflow: hidden; }
-.nex-bars-fill { display: block; height: 100%; background: var(--nex-signal); opacity: 0.72; }
+.nex-bars-track {
+  height: 15px; border-radius: 1px;
+  background: rgba(57, 255, 159, 0.035);
+  box-shadow: inset 0 0 0 1px rgba(57, 255, 159, 0.2);
+}
+.nex-bars-fill {
+  display: block; height: 100%; border-radius: 1px;
+  background: linear-gradient(90deg, rgba(57, 255, 159, 0.4), rgba(57, 255, 159, 0.88));
+  box-shadow: 0 0 10px rgba(57, 255, 159, 0.5), inset 0 0 0 1px rgba(196, 255, 227, 0.65);
+}
 .nex-bars-value {
   font-family: var(--nex-mono); font-size: 11.5px; color: var(--nex-dim); text-align: right;
 }
@@ -441,7 +753,7 @@
   display: inline-flex; align-items: center; gap: 7px;
   transition: color 0.16s ease;
 }
-.nex-find-toggle:hover { color: var(--nex-signal); }
+.nex-find-toggle:hover { color: var(--nex-signal); text-shadow: var(--nex-glow-text); }
 .nex-find-toggle-mark {
   font-family: var(--nex-mono); font-size: 13px; width: 12px; text-align: center;
 }
@@ -478,7 +790,10 @@
   padding: 8px 14px; border: 1px solid var(--nex-line-2); border-radius: 2px;
   background: none; color: var(--nex-dim); cursor: pointer;
 }
-.nex-find-rows-btn:hover:not(:disabled) { border-color: var(--nex-signal); color: var(--nex-signal); }
+.nex-find-rows-btn:hover:not(:disabled) {
+  border-color: var(--nex-signal); color: var(--nex-signal);
+  box-shadow: 0 0 14px -4px rgba(57, 255, 159, 0.6);
+}
 
 /* row tables */
 .nex-rows { margin-top: 12px; overflow-x: auto; border: 1px solid var(--nex-line); border-radius: 2px; }
@@ -489,12 +804,12 @@
 }
 .nex-rows th {
   color: var(--nex-faint); font-weight: 400; position: sticky; top: 0;
-  background: var(--nex-panel);
+  background: var(--nex-solid);
   font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
 }
 .nex-rows td { color: var(--nex-dim); }
-.nex-rows th.is-cited { color: var(--nex-signal); }
-.nex-rows td.is-cited { color: var(--nex-text); background: rgba(56, 224, 155, 0.05); }
+.nex-rows th.is-cited { color: var(--nex-signal); text-shadow: var(--nex-glow-text); }
+.nex-rows td.is-cited { color: var(--nex-text); background: rgba(57, 255, 159, 0.06); }
 .nex-rows tr:last-child td { border-bottom: none; }
 
 /* ───────────── side rails ───────────── */
@@ -502,13 +817,11 @@
 .nex-rail-title {
   font-size: var(--t-micro); letter-spacing: var(--track-micro); text-transform: uppercase;
   color: var(--nex-signal); margin: 0 0 6px; font-weight: 500;
+  text-shadow: 0 0 10px color-mix(in srgb, currentColor 50%, transparent);
 }
 .nex-rail-sub { margin: 0 0 12px; font-size: 12px; line-height: 1.5; color: var(--nex-faint); }
 
-.nex-qual, .nex-rail {
-  border: 1px solid var(--nex-line); border-radius: var(--nex-r);
-  background: var(--nex-ink); padding: 16px 16px 14px;
-}
+.nex-qual, .nex-rail { padding: 16px 16px 14px; }
 .nex-qual-clean { margin: 0; font-size: 13px; line-height: 1.55; color: var(--nex-dim); }
 
 .nex-issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -523,17 +836,14 @@
   width: 5px; height: 5px; border-radius: 50%; margin-top: 6px; flex: none;
   background: var(--nex-faint);
 }
-.nex-issue--high .nex-issue-dot { background: var(--nex-alert); }
-.nex-issue--medium .nex-issue-dot { background: var(--nex-warn); }
+.nex-issue--high .nex-issue-dot { background: var(--nex-alert); box-shadow: 0 0 8px var(--nex-alert); }
+.nex-issue--medium .nex-issue-dot { background: var(--nex-warn); box-shadow: 0 0 8px var(--nex-warn); }
 .nex-issue-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .nex-issue-text strong { font-size: 12.5px; font-weight: 500; color: var(--nex-text); line-height: 1.35; }
 .nex-issue-text span { font-size: 11.5px; line-height: 1.45; color: var(--nex-faint); }
 .nex-issue-go { margin-left: auto; color: var(--nex-faint); font-size: 12px; flex: none; }
 
-.nex-issue-rows {
-  border: 1px solid var(--nex-line-2); border-radius: var(--nex-r);
-  background: var(--nex-panel); padding: 12px;
-}
+.nex-issue-rows { padding: 12px; }
 .nex-issue-rows-top {
   display: flex; align-items: flex-start; gap: 10px; margin-bottom: 4px;
   font-size: 12px; color: var(--nex-text);
@@ -573,7 +883,7 @@
   display: flex; align-items: flex-end; gap: 1px; height: 14px; width: 54px; flex: none;
   opacity: 0.5;
 }
-.nex-hist-bar { flex: 1; background: var(--nex-signal); border-radius: 0.5px; }
+.nex-hist-bar { flex: 1; background: var(--nex-signal); border-radius: 0.5px; box-shadow: 0 0 4px rgba(57, 255, 159, 0.7); }
 
 .nex-col-body { padding: 4px 8px 12px; animation: nex-open 0.2s ease; }
 .nex-col-stats {
@@ -599,7 +909,7 @@
 
 @media (max-width: 1080px) {
   .nex-body { grid-template-columns: 1fr; }
-  .nex-aside { position: static; max-height: none; overflow: visible; }
+  .nex-aside { position: static; max-height: none; overflow: visible; padding: 0; margin: 0; }
 }
 
 @media (max-width: 760px) {
@@ -649,6 +959,14 @@
   .nex-find { padding: 15px 14px; }
   .nex-work-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
 
+  /* Smaller corners on a smaller panel. */
+  .nex-head::before, .nex-brief::before, .nex-result::before, .nex-find::before,
+  .nex-qual::before, .nex-rail::before, .nex-lock::before, .nex-beyond::before,
+  .nex-care::before, .nex-since::before, .nex-conn::before, .nex-watch::before {
+    --l: 11px;
+    inset: -3px;
+  }
+
   /* Thumb-sized controls. Padding only — the type and the weight of
      the page are unchanged. */
   .nex-ask-input { padding-top: 11px; padding-bottom: 11px; }
@@ -661,13 +979,16 @@
 @media (prefers-reduced-motion: reduce) {
   .nex-work, .nex-col-body { animation: none; }
   .nex-busy-bar::after { animation: none; width: 100%; }
+  /* The rides are already over: trails lit, each tip at its end. */
+  .nex-ride-glow, .nex-ride-wall, .nex-ride-tip { animation: none; }
 }
 
 /* scatter */
 .nex-scatter { margin: 0; }
 .nex-scatter svg { width: 100%; height: 150px; display: block; }
-.nex-scatter-axis { stroke: var(--nex-line-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.nex-scatter-dot { fill: var(--nex-signal); fill-opacity: 0.42; }
+.nex-scatter svg { overflow: visible; filter: drop-shadow(0 0 3px rgba(57, 255, 159, 0.55)); }
+.nex-scatter-axis { stroke: rgba(57, 255, 159, 0.45); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.nex-scatter-dot { fill: #8dffc9; fill-opacity: 0.5; }
 .nex-scatter figcaption {
   display: flex; gap: 7px; margin-top: 6px;
   font-family: var(--nex-mono); font-size: 10px; color: var(--nex-dim);
@@ -679,12 +1000,7 @@
 
 /* ───────────── the gate ───────────── */
 
-.nex-lock {
-  padding: 22px 24px;
-  border: 1px solid var(--nex-line-2);
-  border-radius: var(--nex-r);
-  background: linear-gradient(180deg, var(--nex-panel), var(--nex-ink));
-}
+.nex-lock { padding: 22px 24px; }
 .nex-lock-why {
   margin: 0 0 16px;
   font-size: 15px;
@@ -712,14 +1028,15 @@
   font-size: 15px;
   padding: 10px 12px;
   border-radius: 2px;
-  border: 1px solid var(--nex-line);
-  background: var(--nex-void);
+  border: 1px solid var(--nex-line-2);
+  background: var(--nex-solid);
   color: var(--nex-text);
   width: 100%;
 }
 .nex-lock input:focus, .nex-lock textarea:focus {
   outline: none;
   border-color: var(--nex-signal);
+  box-shadow: 0 0 0 3px var(--nex-signal-dim), 0 0 16px -4px rgba(57, 255, 159, 0.6);
 }
 .nex-lock textarea { resize: vertical; line-height: 1.5; }
 .nex-lock-note { margin-bottom: 14px; }
@@ -730,11 +1047,12 @@
 .nex-beyond {
   margin-top: 14px;
   padding: 24px 26px;
-  border: 1px solid var(--nex-signal);
-  border-radius: var(--nex-r);
+  --holo-edge: 0.8;
+  --holo-glow: 0.5;
   background:
-    radial-gradient(120% 140% at 0% 0%, rgba(56, 224, 155, 0.10), transparent 60%),
-    var(--nex-ink);
+    radial-gradient(120% 140% at 0% 0%, rgba(var(--holo), 0.13), transparent 60%),
+    repeating-linear-gradient(180deg, rgba(var(--holo), 0.026) 0 1px, transparent 1px 4px),
+    rgba(2, 12, 8, 0.72);
 }
 .nex-beyond h3 {
   margin: 0 0 10px;
@@ -742,6 +1060,7 @@
   letter-spacing: var(--track-micro);
   text-transform: uppercase;
   color: var(--nex-signal);
+  text-shadow: var(--nex-glow-text);
   font-weight: 500;
 }
 .nex-beyond-note {
@@ -777,8 +1096,9 @@
   position: absolute;
   left: 0; top: 8px;
   width: 5px; height: 5px;
-  background: var(--nex-signal);
+  background: #c8ffe6;
   border-radius: 50%;
+  box-shadow: 0 0 7px var(--nex-signal);
 }
 .nex-beyond .nex-btn { display: inline-block; text-decoration: none; }
 
@@ -831,17 +1151,17 @@
 }
 
 .nex-howto {
-  border: 1px solid var(--nex-line);
-  border-radius: var(--nex-r);
-  background: var(--nex-ink);
   padding: 0 16px;
   margin-bottom: 2px;
+  --holo-edge: 0.3;
+  --holo-glow: 0.2;
 }
 .nex-howto summary {
   cursor: pointer;
   padding: 13px 0;
   font-size: 12.5px;
   color: var(--nex-signal);
+  text-shadow: var(--nex-glow-text);
   list-style: none;
 }
 .nex-howto summary::-webkit-details-marker { display: none; }
@@ -864,11 +1184,12 @@
 }
 .nex-howto strong { color: var(--nex-text); font-weight: 500; }
 
+/* The caution is lit amber, the one panel on the page in the colour of
+   a warning. */
 .nex-care {
-  border: 1px solid var(--nex-line);
+  --holo: 255, 179, 71;
+  --holo-core: 255, 240, 214;
   border-left: 2px solid var(--nex-warn);
-  border-radius: var(--nex-r);
-  background: var(--nex-ink);
   padding: 16px;
 }
 .nex-care p {
@@ -897,7 +1218,10 @@
   font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 2px;
   border: 1px solid var(--nex-line-2); background: none; color: var(--nex-dim); cursor: pointer;
 }
-.nex-hints button:hover { border-color: var(--nex-signal); color: var(--nex-signal); }
+.nex-hints button:hover {
+  border-color: var(--nex-signal); color: var(--nex-signal);
+  box-shadow: 0 0 12px -4px rgba(57, 255, 159, 0.6);
+}
 .nex-error p { margin: 0; }
 
 /* ───────────── since last time ───────────── */
@@ -905,12 +1229,12 @@
 .nex-since {
   margin-top: 14px;
   padding: 20px 22px;
-  border: 1px solid var(--nex-line-2);
   border-left: 2px solid var(--nex-signal);
-  border-radius: var(--nex-r);
+  --holo-edge: 0.55;
   background:
-    radial-gradient(130% 150% at 0% 0%, rgba(56, 224, 155, 0.09), transparent 62%),
-    var(--nex-ink);
+    radial-gradient(130% 150% at 0% 0%, rgba(var(--holo), 0.11), transparent 62%),
+    repeating-linear-gradient(180deg, rgba(var(--holo), 0.026) 0 1px, transparent 1px 4px),
+    rgba(2, 12, 8, 0.72);
 }
 .nex-since-lead {
   margin: 0 0 6px;
@@ -963,10 +1287,11 @@
 }
 
 .nex-join {
+  --holo: 95, 212, 255;
+  --holo-core: 214, 246, 255;
   display: flex; gap: 10px; align-items: baseline;
   margin: 14px 0 0; padding: 12px 16px;
-  border: 1px solid var(--nex-line); border-left: 2px solid var(--nex-cool);
-  border-radius: var(--nex-r); background: var(--nex-ink);
+  border-left: 2px solid var(--nex-cool);
   font-size: 13.5px; line-height: 1.55; color: var(--nex-dim);
 }
 .nex-join-tag {
@@ -1007,6 +1332,7 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--nex-signal);
+  text-shadow: var(--nex-glow-text);
 }
 .nex-read-looking {
   flex: 1 1 auto;
@@ -1056,10 +1382,13 @@
 .nex-pitch {
   margin: 16px 0 0;
   padding: 14px 16px;
-  border: 1px solid var(--nex-line);
+  border: 1px solid rgba(57, 255, 159, 0.22);
   border-left: 2px solid var(--nex-signal);
   border-radius: var(--nex-r);
-  background: var(--nex-raise);
+  background:
+    repeating-linear-gradient(180deg, rgba(57, 255, 159, 0.024) 0 1px, transparent 1px 4px),
+    linear-gradient(90deg, rgba(57, 255, 159, 0.1), rgba(57, 255, 159, 0.035) 60%);
+  box-shadow: inset 0 0 26px -12px rgba(57, 255, 159, 0.45), -6px 0 18px -10px rgba(57, 255, 159, 0.6);
 }
 .nex-pitch-title {
   margin: 0 0 9px;
@@ -1067,6 +1396,7 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--nex-signal);
+  text-shadow: var(--nex-glow-text);
   font-weight: 500;
 }
 /* The sentence is set apart because it is meant to be read aloud. */
@@ -1160,12 +1490,11 @@
 .nex-tag--live { color: var(--nex-cool); border-color: rgba(88, 189, 234, 0.35); }
 
 .nex-conn {
+  --holo: 95, 212, 255;
+  --holo-core: 214, 246, 255;
   margin: 14px 0 0;
   padding: 18px 20px;
-  border: 1px solid var(--nex-line);
   border-left: 2px solid var(--nex-cool);
-  border-radius: var(--nex-r);
-  background: var(--nex-ink);
 }
 .nex-conn-title {
   margin: 0 0 8px;
@@ -1173,6 +1502,7 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--nex-cool);
+  text-shadow: 0 0 10px rgba(95, 212, 255, 0.5);
   font-weight: 500;
 }
 .nex-conn-note {
@@ -1191,7 +1521,7 @@
   padding: 10px 12px;
   border: 1px solid var(--nex-line-2);
   border-radius: var(--nex-r);
-  background: var(--nex-void);
+  background: var(--nex-solid);
   color: var(--nex-text);
   font-family: var(--nex-mono);
   font-size: 12.5px;
@@ -1232,6 +1562,7 @@
 .nex-conn-tables button:hover:not(:disabled) {
   border-color: var(--nex-signal);
   background: var(--nex-raise);
+  box-shadow: 0 0 14px -4px rgba(57, 255, 159, 0.55);
 }
 .nex-conn-tables button:disabled { opacity: 0.5; cursor: default; }
 .nex-conn-tname { font-family: var(--nex-mono); font-size: 12.5px; }
@@ -1245,10 +1576,7 @@
 /* ───────────── digest subscription ───────────── */
 
 .nex-watch {
-  border: 1px solid var(--nex-line-2);
   border-left: 2px solid var(--nex-signal);
-  border-radius: var(--nex-r);
-  background: var(--nex-ink);
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -1260,17 +1588,24 @@
 .nex-watch strong { color: var(--nex-text); font-weight: 500; }
 .nex-watch input {
   font: inherit; font-size: 14px; padding: 10px 12px; width: 100%;
-  border-radius: 2px; border: 1px solid var(--nex-line);
-  background: var(--nex-void); color: var(--nex-text);
+  border-radius: 2px; border: 1px solid var(--nex-line-2);
+  background: var(--nex-solid); color: var(--nex-text);
 }
-.nex-watch input:focus { outline: none; border-color: var(--nex-signal); }
+.nex-watch input:focus {
+  outline: none; border-color: var(--nex-signal);
+  box-shadow: 0 0 0 3px var(--nex-signal-dim), 0 0 16px -4px rgba(57, 255, 159, 0.6);
+}
 .nex-watch-cadence { display: flex; gap: 6px; }
 .nex-watch-cadence button {
   flex: 1; font: inherit; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
   padding: 8px; border-radius: 2px; cursor: pointer;
   border: 1px solid var(--nex-line); background: none; color: var(--nex-faint);
 }
-.nex-watch-cadence button.is-on { border-color: var(--nex-signal); color: var(--nex-signal); }
+.nex-watch-cadence button.is-on {
+  border-color: var(--nex-signal); color: var(--nex-signal);
+  text-shadow: var(--nex-glow-text);
+  box-shadow: inset 0 0 12px -5px rgba(57, 255, 159, 0.6);
+}
 .nex-watch.is-done { border-left-color: var(--nex-cool); }
 .nex-watch .nex-btn--wide { padding: 11px; }
 
@@ -1327,7 +1662,18 @@
   .nex-read-more,
   .nex-beyond,
   .nex-btn,
+  .nex-grid,
   footer {
+    display: none !important;
+  }
+
+  /* The light is screen furniture: corners, traces and the floor under
+     the console go with the rest of the dark theme. */
+  .nex-console::before,
+  .nex-thesis-item::before,
+  .nex-head::before, .nex-brief::before, .nex-result::before, .nex-find::before,
+  .nex-qual::before, .nex-rail::before, .nex-lock::before, .nex-beyond::before,
+  .nex-care::before, .nex-since::before, .nex-conn::before, .nex-watch::before {
     display: none !important;
   }
 
@@ -1406,6 +1752,27 @@
   }
   .nex svg { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .nex { padding: 0 !important; }
+
+  /* The glass prints as plain rules, and the lit marks go back to ink:
+     a glow is a dark smudge on white, and a white-hot line or a pale
+     mint dot is no line at all. */
+  .nex-head, .nex-brief, .nex-ask, .nex-result, .nex-find, .nex-qual, .nex-rail,
+  .nex-issue-rows, .nex-lock, .nex-beyond, .nex-howto, .nex-care, .nex-since,
+  .nex-join, .nex-conn, .nex-watch {
+    border-color: #c2cac6 !important;
+  }
+  .nex-chart path[stroke] {
+    stroke: currentColor !important;
+    stroke-width: 1.1px !important;
+  }
+  .nex-chart path[stroke],
+  .nex-chart-marker,
+  .nex-impact,
+  .nex-scatter svg {
+    filter: none !important;
+  }
+  .nex-chart-marker { stroke: #b7791f !important; }
+  .nex-scatter-dot { fill: #1f7a55 !important; }
   /* The one thing that should not go black. */
   .nex-find-kind,
   .nex-find-conf { color: #1f7a55 !important; }
