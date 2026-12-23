@@ -123,9 +123,9 @@ export default function NexusConsole({
 
     if (file.size > LIMITS.maxBytes) {
       setError(
-        `${file.name} is ${(file.size / 1024 / 1024).toFixed(1)}MB. The ceiling here is ${
+        `${file.name} is ${(file.size / 1024 / 1024).toFixed(1)} MB. Files here can be up to ${
           LIMITS.maxBytes / 1024 / 1024
-        }MB — this runs on a hobby tier, not a warehouse.`,
+        } MB.`,
       );
       return;
     }
@@ -135,7 +135,7 @@ export default function NexusConsole({
       // A workbook goes over as bytes; the server unzips it and pulls
       // out the sheet that actually holds a table.
       const text = isWorkbook ? "" : await file.text();
-      setBusy(isWorkbook ? "Opening the workbook" : "Interrogating");
+      setBusy(isWorkbook ? "Opening the workbook" : "Analyzing");
       if (partner) setBusy("Matching the two files");
       const res = isWorkbook
         ? await fetch("/api/nexus/analyze", {
@@ -157,7 +157,7 @@ export default function NexusConsole({
           });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error ?? "That didn't parse.");
+        setError(json.error ?? "That file couldn't be read.");
         if (json.beyond) setCeiling({ note: "" });
         return;
       }
@@ -274,7 +274,7 @@ export default function NexusConsole({
       setSheet(null);
       setDiff(null);
       setJoin(null);
-      setBusy(`Interrogating ${t.schema}.${t.table}`);
+      setBusy(`Analyzing ${t.schema === "public" ? t.table : `${t.schema}.${t.table}`}`);
       try {
         const res = await fetch("/api/nexus/connect", {
           method: "POST",
@@ -285,7 +285,7 @@ export default function NexusConsole({
         if (!res.ok) {
           if (json.error === "upgrade") setCeiling({ note: json.reason });
           else if (json.error === "locked") setLock(json.reason);
-          else setError(json.error ?? "That table didn't analyse.");
+          else setError(json.error ?? "That table couldn't be analyzed.");
           return;
         }
         setData({
@@ -303,7 +303,7 @@ export default function NexusConsole({
         setConnOpen(false);
         setConnTables(null);
       } catch {
-        setError("That query didn't come back.");
+        setError("The database didn't respond. Try again in a moment.");
       } finally {
         setBusy(null);
       }
@@ -380,7 +380,7 @@ export default function NexusConsole({
   );
 
   const requestBrief = useCallback(async () => {
-    setBusy("Writing");
+    setBusy("Writing the summary");
     try {
       const res = await fetch("/api/nexus/narrate", {
         method: "POST",
@@ -395,10 +395,10 @@ export default function NexusConsole({
       } else if (json.error === "quota") {
         setError(json.reason);
       } else {
-        setError(json.error ?? "Couldn't write the brief.");
+        setError(json.error ?? "Couldn't write the summary.");
       }
     } catch {
-      setError("Couldn't reach the brief service.");
+      setError("Couldn't reach the server. Try again in a moment.");
     } finally {
       setBusy(null);
     }
@@ -409,7 +409,7 @@ export default function NexusConsole({
       e.preventDefault();
       const q = question.trim();
       if (!q) return;
-      setBusy("Planning");
+      setBusy("Working it out");
       setAskError(null);
       setAsk(null);
       try {
@@ -437,7 +437,7 @@ export default function NexusConsole({
           chart: json.result.chart,
         });
       } catch {
-        setAskError("Couldn't reach the planner.");
+        setAskError("Couldn't reach the server. Try again in a moment.");
       } finally {
         setBusy(null);
       }
@@ -502,7 +502,12 @@ export default function NexusConsole({
           <div><dt>rows</dt><dd>{a.table.rows.toLocaleString()}</dd></div>
           <div><dt>columns</dt><dd>{a.table.columns}</dd></div>
           <div><dt>findings</dt><dd>{a.findings.length}</dd></div>
-          {a.elapsedMs > 0 && <div><dt>scan</dt><dd>{a.elapsedMs}ms</dd></div>}
+          {a.elapsedMs > 0 && (
+            <div title="How long the analysis took">
+              <dt>time</dt>
+              <dd>{a.elapsedMs < 1000 ? `${a.elapsedMs} ms` : `${(a.elapsedMs / 1000).toFixed(1)} s`}</dd>
+            </div>
+          )}
           {/*
             The split is the claim this path makes, so it is shown
             rather than asserted: almost all the time is the database
@@ -510,8 +515,8 @@ export default function NexusConsole({
           */}
           {a.pushdown && (
             <div title="Time spent computing here versus in your database">
-              <dt>of which local</dt>
-              <dd>{a.pushdown.localMs}ms</dd>
+              <dt>on this server</dt>
+              <dd>{a.pushdown.localMs} ms</dd>
             </div>
           )}
         </dl>
@@ -561,24 +566,23 @@ export default function NexusConsole({
 
       {connOpen && (
         <section className="nex-conn">
-          <h3 className="nex-conn-title">Point it at a live table</h3>
+          <h3 className="nex-conn-title">Connect a live database</h3>
           <p className="nex-conn-note">
-            The file path tops out around a million rows, because the table has to fit in memory.
-            This path has no such ceiling: the detectors run as SQL, your database does the
-            aggregation, and only the results travel. A hundred-million-row table is a normal
-            afternoon.
+            Uploaded files work up to about a million rows. Connecting a PostgreSQL database removes
+            that limit: the analysis runs inside your database, and only the results come back
+            here. Tables with hundreds of millions of rows are routine.
           </p>
           {/* Said before the field, not after they have pasted a
               credential and pressed the button. */}
           <p className="nex-conn-note">
-            <strong>This one is paid.</strong> Uploads are free and stay free; running against a live
-            table is set up per client, with a read-only user and a quote. You can read the schema
-            below to see what it would find.
+            <strong>This is a paid service.</strong> Uploads are free and always will be. Live
+            database connections are set up for each client, with read-only access and a quote. You
+            can preview your tables below to see what it would analyze.
           </p>
           <p className="nex-conn-note">
-            Use a <strong>read-only</strong> login. The session is forced read-only and given a
-            25-second statement timeout regardless, but a credential that cannot write is the real
-            protection. The string is used for this visit and never stored.
+            Use a <strong>read-only</strong> login. NEXUS also opens the connection as read-only and
+            stops any query after 25 seconds, but a login that can&apos;t make changes is the real
+            protection. Your connection details are used for this visit only and never stored.
           </p>
           <div className="nex-conn-row">
             <input
@@ -599,15 +603,15 @@ export default function NexusConsole({
               onClick={() => void connect()}
               disabled={!connString.trim() || busy !== null}
             >
-              Read the schema
+              Preview tables
             </button>
           </div>
 
           {connTables && (
             <div className="nex-conn-tables">
               <p className="nex-conn-note">
-                {connTables.length} table{connTables.length === 1 ? "" : "s"} this login can read.
-                Pick one.
+                This login can read {connTables.length} table{connTables.length === 1 ? "" : "s"}.
+                Choose one to analyze.
               </p>
               <ul>
                 {connTables.map((t) => (
@@ -652,7 +656,7 @@ export default function NexusConsole({
           <UnlockPanel
             reason={
               lock ??
-              "The brief and Ask are written by a model, which costs real money per call. Tell me who you are and both unlock for this browser."
+              "The summary and answers are written by an AI model, which costs money for each request. Tell me who you are and both unlock in this browser."
             }
             datasetName={data.name}
             onUnlocked={() => {
@@ -667,15 +671,15 @@ export default function NexusConsole({
             </div>
             <p className="nex-brief-foot">
               {brief.live
-                ? "Written by Claude from the findings below. Every figure was computed before the model saw anything — it phrases the arithmetic, it doesn't do it."
-                : "Written from the findings below, on this server. Every figure was computed from your file; nothing was sent anywhere."}
+                ? "Written by Claude from the findings below. Every figure was calculated before the AI saw anything; it only puts the results into words."
+                : "Written from the findings below, on this server. Every figure was calculated from your file, and nothing was sent anywhere."}
             </p>
           </>
         ) : (
           <>
             <p className="nex-brief-invite">
-              Want this in a few sentences instead? The brief reads the findings
-              below and tells you what matters, in order.
+              Short on time? Get a summary of the findings below in a few
+              sentences, most important first.
             </p>
             <button
               type="button"
@@ -683,24 +687,24 @@ export default function NexusConsole({
               onClick={() => void requestBrief()}
               disabled={busy !== null}
             >
-              Summarise this for me
+              Summarize this for me
             </button>
           </>
         )}
       </section>
 
       <form className="nex-ask" onSubmit={submitAsk}>
-        <label className="nex-ask-label" htmlFor="nex-q">Ask</label>
+        <label className="nex-ask-label" htmlFor="nex-q">Question</label>
         <input
           id="nex-q"
           className="nex-ask-input"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask in plain English — try: which region has the worst return rate?"
+          placeholder="Ask in plain English, e.g. which region has the highest return rate?"
           autoComplete="off"
         />
         <button type="submit" className="nex-btn" disabled={busy !== null || !question.trim()}>
-          Run
+          Ask
         </button>
       </form>
 
@@ -722,7 +726,7 @@ export default function NexusConsole({
       {ask && (
         <section className="nex-result">
           <h3 className="nex-result-q">{ask.question}</h3>
-          {ask.reading && <p className="nex-result-read">Read as: {ask.reading}</p>}
+          {ask.reading && <p className="nex-result-read">Answering: {ask.reading}</p>}
           <p className="nex-result-stmt">{ask.statement}</p>
           {ask.chart && ask.chart.values.length > 1 && (
             <div className="nex-result-chart">
@@ -746,8 +750,8 @@ export default function NexusConsole({
             </table>
           </div>
           <p className="nex-result-foot">
-            Worked out on this server from your file. If that isn&apos;t the question you meant, rephrase it
-            using a column name and it will read it again.
+            Calculated on this server from your file. If this isn&apos;t what you meant, try rephrasing the
+            question using a column name.
           </p>
         </section>
       )}
@@ -757,8 +761,8 @@ export default function NexusConsole({
           <h2 className="nex-stack-title">
             What stands out
             <span className="nex-stack-sub">
-              Most important first. Each card says what it found, what it means,
-              and lets you open the exact rows it came from.
+              Most important first. Each card says what was found, what it means,
+              and lets you open the exact rows behind it.
             </span>
           </h2>
 
@@ -766,27 +770,31 @@ export default function NexusConsole({
             <summary>New to this? How to read a card</summary>
             <ol>
               <li>
-                <strong>The headline</strong> is what was found, in one line. The
-                paragraph under it says what that means for you in plain terms.
+                <strong>The headline</strong> says what was found, in one line. The
+                paragraph below it explains what that means for you.
               </li>
               <li>
-                <strong>The picture</strong> has a note under it telling you how to
-                read it. You never have to work that out yourself.
+                <strong>The chart</strong> comes with a short note on how to read it,
+                so you never have to work that out yourself.
               </li>
               <li>
-                <strong>Strong, Clear or Tentative</strong> in the corner is how sure
-                the maths is. Tentative means treat it as a hint, not a fact.
+                <strong>Strong, Clear or Tentative</strong>, in the top corner, is how
+                sure the math is. Treat Tentative as a lead, not a fact.
               </li>
               <li>
-                <strong>Show the work</strong> opens the arithmetic and the actual
-                rows behind the claim, so you can check it rather than trust it.
+                <strong>Presenting this</strong> gives you a sentence you can use in a
+                meeting, the next steps, and the limits of the finding.
+              </li>
+              <li>
+                <strong>Show the work</strong> opens the calculations and the actual
+                rows behind the finding, so you can check it yourself.
               </li>
             </ol>
           </details>
           {a.findings.length === 0 ? (
             <p className="nex-empty">
-              Nothing cleared the reporting thresholds. For a table this size that usually means it is
-              internally consistent and genuinely unremarkable — which is a result.
+              Nothing stood out strongly enough to report. For a table this size, that usually means
+              the data is consistent and steady, which is useful to know in itself.
             </p>
           ) : (
             a.findings.map((f, i) => (
@@ -814,11 +822,11 @@ export default function NexusConsole({
             <section className="nex-watch">
               <h2 className="nex-rail-title">Keep an eye on this</h2>
               <p className="nex-watch-note">
-                Scheduled digests need to re-run this query on their own, which means holding your
-                database credentials. This doesn&apos;t store them — the string you typed is gone
-                already. Standing access to a live table is something to set up deliberately, with
-                its own read-only user: <a href="/contact">get in touch</a> and it can be wired up
-                properly. Digests work today on files you upload.
+                Scheduled email updates would need to re-run this analysis on their own, which means
+                keeping your database login. NEXUS doesn&apos;t store it; the details you entered are
+                already gone. Ongoing access to a live database should be set up deliberately, with
+                its own read-only user, so <a href="/contact">get in touch</a> to arrange it. Email
+                updates already work for files you upload.
               </p>
             </section>
           ) : (

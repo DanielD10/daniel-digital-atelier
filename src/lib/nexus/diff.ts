@@ -138,8 +138,8 @@ function summarise(
   const parts: string[] = [];
   if (counts.new) parts.push(`${counts.new} new`);
   if (counts.worse) parts.push(`${counts.worse} got worse`);
-  if (counts.resolved) parts.push(`${counts.resolved} gone`);
-  if (counts.better) parts.push(`${counts.better} eased`);
+  if (counts.resolved) parts.push(`${counts.resolved} resolved`);
+  if (counts.better) parts.push(`${counts.better} improved`);
   if (newIssues) parts.push(`${newIssues} new data problem${newIssues === 1 ? "" : "s"}`);
   if (resolvedIssues) parts.push(`${resolvedIssues} data problem${resolvedIssues === 1 ? "" : "s"} fixed`);
 
@@ -161,9 +161,9 @@ export function describeChange(c: FindingChange): string {
     case "worse":
       return `This was here last time and has got stronger.${moved}`;
     case "better":
-      return `This was here last time and has eased off.${moved}`;
+      return `This was here last time and has eased.${moved}`;
     case "resolved":
-      return `This was in your previous upload and has gone.${moved}`;
+      return `This was in your previous upload and is no longer there.${moved}`;
     default:
       return `Unchanged since your previous upload.${moved}`;
   }

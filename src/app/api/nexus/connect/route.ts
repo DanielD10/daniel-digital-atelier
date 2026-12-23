@@ -63,7 +63,7 @@ export async function POST(req: Request) {
       {
         error: "locked",
         reason:
-          "Connecting a live database is for named users — it opens an outbound connection from this server, so I'd like to know who's asking. Tell me who you are and it unlocks.",
+          "Connecting a live database opens a connection from this server, so it is for named users. Tell me who you are and it unlocks.",
       },
       { status: 402 },
     );
@@ -73,7 +73,7 @@ export async function POST(req: Request) {
       {
         error: "upgrade",
         reason:
-          "Uploads are free and always will be. Pointing the engine at a live table is the paid tier — it runs against your own database instead of a file, with no row ceiling, and it is set up per client with a read-only user. Tell me about your data and I'll quote it.",
+          "Uploads are free and always will be. Connecting a live database is a paid service: the analysis runs inside your own database with no row limit, set up for each client with a read-only login. Tell me about your data and I'll send a quote.",
       },
       { status: 402 },
     );

@@ -1,6 +1,7 @@
 import { parseNumber } from "./profile";
 import { decompose, explain } from "./decompose";
 import { median, quantile } from "./stats";
+import { humanize } from "./plain";
 import type { ColumnProfile, Table } from "./types";
 
 /**
@@ -439,7 +440,7 @@ export function runPlan(
       ];
 
       return {
-        statement: explain(d, metric.name, group.name),
+        statement: explain(d, humanize(metric.name), humanize(group.name)),
         columns: [group.name, "before", "after", "change", "share of move %"],
         rows,
         rowRefs: refs,

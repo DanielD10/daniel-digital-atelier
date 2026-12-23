@@ -138,18 +138,17 @@
   height: 300px;
   background: radial-gradient(48% 50% at 50% 50%, rgba(57, 255, 159, 0.15), transparent 72%);
 }
+/* Into the dark at the near edge, so the floor runs out under the
+   reading rather than stopping at a line. A mask rather than a dark
+   overlay: an overlay painted the page's own colour, and the page has a
+   glow in it, so the floor ended in a faint seam. A mask fades the floor
+   itself and lets whatever is behind it show. */
 .nex-grid-floor {
   position: absolute;
   inset: 0;
   overflow: hidden;
-}
-/* Into the dark at the near edge, so the floor runs out under the
-   reading rather than stopping at a line. */
-.nex-grid-floor::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, transparent 48%, var(--nex-void) 97%);
+  -webkit-mask-image: linear-gradient(180deg, #000 46%, transparent 97%);
+  mask-image: linear-gradient(180deg, #000 46%, transparent 97%);
 }
 /* A flat floor tipped back from the horizon. Only the first ~380px of
    it lie between the horizon and the viewer at this angle, so that is
@@ -863,11 +862,12 @@
 }
 .nex-col-head:hover { background: var(--nex-raise); }
 .nex-col.is-open .nex-col-head { background: var(--nex-raise); }
+/* Wide enough for the longest word ("category"), so the names line up. */
 .nex-col-kind {
   font-family: var(--nex-mono); font-size: 9px; text-transform: uppercase;
   padding: 2px 5px; border-radius: 2px; flex: none;
   background: var(--nex-raise); color: var(--nex-faint);
-  min-width: 32px; text-align: center;
+  min-width: 62px; text-align: center;
 }
 .nex-col.is-open .nex-col-kind { background: var(--nex-ink); }
 .nex-col-kind--date, .nex-col-kind--currency { color: var(--nex-cool); }

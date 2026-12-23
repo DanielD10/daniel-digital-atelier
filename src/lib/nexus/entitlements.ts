@@ -101,15 +101,21 @@ export function entitlementsFor(tier: Tier): Entitlements {
  * changes rather than what is forbidden — the wall is the most
  * attentive moment a visitor will give this page.
  */
+/*
+ * Says only what can actually be set up: the live-table path speaks
+ * PostgreSQL, and alerts go out by email. Naming warehouses or chat
+ * tools it doesn't connect to would be the first claim a technical
+ * buyer checks, and the one that loses them.
+ */
 export const BEYOND = {
-  heading: "This is the sampler",
+  heading: "This is the free version",
   body:
-    "Everything above ran in the browser's round trip against a 5MB slice. The same engine runs against live warehouses — Postgres, BigQuery, Snowflake — on a schedule, posting what changed into Slack before anyone opens a dashboard.",
+    "Everything above runs on a single uploaded file. The full service connects NEXUS directly to your own database, runs on a schedule, and emails you what changed, before anyone has to open a dashboard.",
   points: [
-    "Your own sources, not an upload",
-    "Scheduled sweeps, alerts on what moved",
-    "Detectors written for your domain",
-    "The findings API behind your own front end",
+    "Connected to your own database, not an upload",
+    "Scheduled checks, with an alert when something moves",
+    "Checks tailored to your industry",
+    "Findings delivered into your own systems",
   ],
   cta: "Talk about your data",
 } as const;

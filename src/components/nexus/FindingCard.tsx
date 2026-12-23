@@ -6,9 +6,12 @@ import {
   briefing,
   chartCaption,
   EVIDENCE_PLAIN,
+  evidenceLabel,
+  evidenceValue,
   howToRead,
   humanize,
-  KIND_LABEL,
+  kindLabel,
+  periodLabel,
   plainMeaning,
 } from "@/lib/nexus/plain";
 import { describeChange, type FindingChange } from "@/lib/nexus/diff";
@@ -33,34 +36,6 @@ function confidenceWord(c: number): string {
   return "Weak";
 }
 
-/**
- * `overallChangePct` → "Overall change %".
- *
- * The engine stores shares already multiplied out, because an audit
- * table reading "0.4909" next to a headline saying 49% makes a reader
- * stop and do arithmetic to check the two agree. The suffix is the
- * engine's signal that a figure is a percentage; this turns it into
- * the symbol rather than the word.
- */
-function labelOf(key: string): string {
-  const pct = key.endsWith("Pct");
-  const base = pct ? key.slice(0, -3) : key;
-  return (
-    base
-      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-      .replace(/^./, (s) => s.toUpperCase())
-      .toLowerCase()
-      .replace(/^./, (s) => s.toUpperCase()) + (pct ? " %" : "")
-  );
-}
-
-function formatValue(v: number | string): string {
-  if (typeof v === "number") {
-    return Number.isInteger(v) ? v.toLocaleString() : v.toLocaleString(undefined, { maximumFractionDigits: 4 });
-  }
-  return v;
-}
-
 export interface AuditRows {
   headers: string[];
   rows: string[][];
@@ -70,9 +45,9 @@ export interface AuditRows {
 const CHANGE_WORD: Record<FindingChange["kind"], string> = {
   new: "New",
   worse: "Worse",
-  better: "Eased",
+  better: "Improved",
   steady: "Same",
-  resolved: "Gone",
+  resolved: "Resolved",
 };
 
 /*
@@ -162,7 +137,7 @@ export default function FindingCard({
     <article className={`nex-find nex-find--${finding.kind}`}>
       <header className="nex-find-top">
         <span className="nex-find-rank">{String(rank).padStart(2, "0")}</span>
-        <span className="nex-find-kind">{KIND_LABEL[finding.kind]}</span>
+        <span className="nex-find-kind">{kindLabel(finding)}</span>
         {change && change.kind !== "steady" && (
           <span className={`nex-change nex-change--${change.kind}`} title={describeChange(change)}>
             {CHANGE_WORD[change.kind]}
@@ -196,13 +171,13 @@ export default function FindingCard({
             tone={finding.kind === "gap" ? "warn" : "signal"}
           />
           <div className="nex-find-axis">
-            <span>{finding.series.labels[0]}</span>
+            <span>{periodLabel(finding.series.labels[0], "short")}</span>
             {finding.series.markerIndex !== undefined && (
               <span className="nex-find-axis-mark">
-                {finding.series.labels[finding.series.markerIndex]}
+                {periodLabel(finding.series.labels[finding.series.markerIndex], "short")}
               </span>
             )}
-            <span>{finding.series.labels[finding.series.labels.length - 1]}</span>
+            <span>{periodLabel(finding.series.labels[finding.series.labels.length - 1], "short")}</span>
           </div>
         </div>
       )}
@@ -269,7 +244,7 @@ export default function FindingCard({
           */}
           <dl className={guideOpen ? "nex-read-body" : "nex-read-body nex-folded"}>
               <div>
-                <dt>Read it</dt>
+                <dt>Look for</dt>
                 <dd>{guide.read}</dd>
               </div>
               <div>
@@ -281,7 +256,7 @@ export default function FindingCard({
       )}
 
       <section className="nex-pitch">
-        <h4 className="nex-pitch-title">Taking this to someone</h4>
+        <h4 className="nex-pitch-title">Presenting this</h4>
         <p className="nex-pitch-say">&ldquo;{brief.say}&rdquo;</p>
         <p className="nex-pitch-lead">What to do next</p>
         <ol className="nex-pitch-do">
@@ -290,7 +265,7 @@ export default function FindingCard({
           ))}
         </ol>
         <p className="nex-pitch-sure">
-          <span>How far this goes</span>
+          <span>Limits</span>
           {brief.certainty}
         </p>
       </section>
@@ -311,8 +286,8 @@ export default function FindingCard({
           <dl className="nex-work-grid">
             {figures.map(([k, v]) => (
               <div key={k} className="nex-work-cell">
-                <dt>{labelOf(k)}</dt>
-                <dd>{formatValue(v)}</dd>
+                <dt>{evidenceLabel(k)}</dt>
+                <dd>{evidenceValue(k, v)}</dd>
                 {EVIDENCE_PLAIN[k] && <p className="nex-work-gloss">{EVIDENCE_PLAIN[k]}</p>}
               </div>
             ))}
@@ -324,7 +299,7 @@ export default function FindingCard({
 
           <p className="nex-work-meta">
             Based on {(finding.coverage * 100).toFixed(finding.coverage < 0.01 ? 2 : 0)}% of your rows
-            {finding.rowRefs.length > 0 && ` · ${finding.rowRefs.length} cited`}
+            {finding.rowRefs.length > 0 && ` · ${finding.rowRefs.length} rows cited`}
           </p>
 
           {/*
@@ -337,7 +312,7 @@ export default function FindingCard({
           {(finding.rowRefs.length > 0 || finding.sample) && !rows && (
             <button type="button" className="nex-find-rows-btn" onClick={loadRows} disabled={loading}>
               {loading
-                ? "Fetching rows…"
+                ? "Loading rows…"
                 : finding.rowRefs.length > 0
                   ? `Open the ${finding.rowRefs.length} rows behind this`
                   : finding.sample?.column

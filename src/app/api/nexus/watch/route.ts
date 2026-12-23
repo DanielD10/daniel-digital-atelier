@@ -18,7 +18,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export async function POST(req: Request) {
   const limit = rateLimit(`nexus-watch:${clientKey(req.headers)}`, 10);
   if (!limit.allowed) {
-    return NextResponse.json({ error: "Too many at once." }, { status: 429 });
+    return NextResponse.json({ error: "Too many requests at once. Please wait a minute and try again." }, { status: 429 });
   }
 
   let body: { email?: unknown; dataset?: unknown; cadence?: unknown; cancel?: unknown };
@@ -41,7 +41,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "That email doesn't look right." }, { status: 400 });
   }
   if (!dataset) {
-    return NextResponse.json({ error: "Nothing to watch yet — analyse a file first." }, { status: 400 });
+    return NextResponse.json({ error: "Upload a file first, then set up email updates for it." }, { status: 400 });
   }
 
   const ok = await addWatch({ email, dataset, cadence });

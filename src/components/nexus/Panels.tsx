@@ -2,22 +2,28 @@
 
 import { useState } from "react";
 import { Histogram } from "./Charts";
-import { humanize, KIND_PLAIN } from "@/lib/nexus/plain";
+import { humanize, KIND_PLAIN, periodLabel } from "@/lib/nexus/plain";
 import type { ColumnProfile, QualityIssue } from "@/lib/nexus/types";
 
 /** Side panels: what the data is, and what's wrong with it. */
 
+/*
+ * Words, not type codes. "int" and "bool" mean something to a
+ * programmer and nothing to the person whose spreadsheet this is; the
+ * distinction between a decimal and a whole number doesn't help them
+ * read anything, so both are "number".
+ */
 const KIND_TAG: Record<ColumnProfile["kind"], string> = {
-  number: "num",
-  integer: "int",
-  currency: "cur",
-  percent: "pct",
+  number: "number",
+  integer: "number",
+  currency: "money",
+  percent: "percent",
   date: "date",
-  boolean: "bool",
-  category: "cat",
-  identifier: "id",
+  boolean: "yes/no",
+  category: "category",
+  identifier: "ID",
   text: "text",
-  empty: "—",
+  empty: "empty",
 };
 
 function compact(n: number): string {
@@ -32,9 +38,9 @@ export function ColumnRail({ columns }: { columns: ColumnProfile[] }) {
 
   return (
     <section className="nex-rail">
-      <h2 className="nex-rail-title">Schema</h2>
+      <h2 className="nex-rail-title">Columns</h2>
       <p className="nex-rail-sub">
-        What each column holds, worked out from the values rather than the
+        What each column holds, worked out from its values rather than its
         heading. Open one to see its range and most common entries.
       </p>
       <ul className="nex-cols">
@@ -67,20 +73,20 @@ export function ColumnRail({ columns }: { columns: ColumnProfile[] }) {
                 <div className="nex-col-body">
                   {c.numeric && (
                     <dl className="nex-col-stats">
-                      <div><dt>min</dt><dd>{compact(c.numeric.min)}</dd></div>
-                      <div><dt>median</dt><dd>{compact(c.numeric.median)}</dd></div>
-                      <div><dt>mean</dt><dd>{compact(c.numeric.mean)}</dd></div>
-                      <div><dt>max</dt><dd>{compact(c.numeric.max)}</dd></div>
+                      <div><dt>lowest</dt><dd>{compact(c.numeric.min)}</dd></div>
+                      <div><dt title="The middle value: half the rows are above it, half below">median</dt><dd>{compact(c.numeric.median)}</dd></div>
+                      <div><dt>average</dt><dd>{compact(c.numeric.mean)}</dd></div>
+                      <div><dt>highest</dt><dd>{compact(c.numeric.max)}</dd></div>
                       <div><dt title="Typical distance from the middle value">spread</dt><dd>{compact(c.numeric.mad)}</dd></div>
                       <div><dt title="Values far outside the usual range">extremes</dt><dd>{c.numeric.outlierCount}</dd></div>
                     </dl>
                   )}
                   {c.temporal && (
                     <dl className="nex-col-stats">
-                      <div><dt>from</dt><dd>{c.temporal.min}</dd></div>
-                      <div><dt>to</dt><dd>{c.temporal.max}</dd></div>
-                      <div><dt>span</dt><dd>{c.temporal.spanDays}d</dd></div>
-                      <div><dt title="Typical gap between dates">every</dt><dd>{c.temporal.cadenceDays}d</dd></div>
+                      <div><dt>first</dt><dd>{periodLabel(c.temporal.min.slice(0, 10), "short")}</dd></div>
+                      <div><dt>last</dt><dd>{periodLabel(c.temporal.max.slice(0, 10), "short")}</dd></div>
+                      <div><dt>covers</dt><dd>{c.temporal.spanDays.toLocaleString("en-US")} days</dd></div>
+                      <div><dt title="Typical gap between one date and the next">usual gap</dt><dd>{c.temporal.cadenceDays > 0 ? `${c.temporal.cadenceDays} ${c.temporal.cadenceDays === 1 ? "day" : "days"}` : "—"}</dd></div>
                     </dl>
                   )}
                   {c.categorical && (
@@ -102,7 +108,7 @@ export function ColumnRail({ columns }: { columns: ColumnProfile[] }) {
                     <p className="nex-col-sample">{c.sample.slice(0, 3).join(" · ") || "—"}</p>
                   )}
                   <p className="nex-col-foot">
-                    Reads as {KIND_PLAIN[c.kind]} · {c.distinct.toLocaleString()} different values
+                    Holds {KIND_PLAIN[c.kind]} · {c.distinct.toLocaleString()} different values
                     {c.coercionFailures > 0 && ` · ${c.coercionFailures} that don't fit`}
                   </p>
                 </div>
@@ -128,10 +134,10 @@ export function QualityStrip({
   if (issues.length === 0) {
     return (
       <section className="nex-qual">
-        <h2 className="nex-rail-title">Integrity</h2>
+        <h2 className="nex-rail-title">Data quality</h2>
         <p className="nex-qual-clean">
-          The {noun} itself looks sound — no duplicate rows, no columns mixing
-          text with numbers, no large gaps. Findings below rest on solid ground.
+          The {noun} itself looks sound: no duplicate rows, no columns mixing
+          text with numbers, and no large gaps. The findings rest on solid ground.
         </p>
       </section>
     );
@@ -139,10 +145,11 @@ export function QualityStrip({
 
   return (
     <section className="nex-qual">
-      <h2 className="nex-rail-title">Integrity</h2>
+      <h2 className="nex-rail-title">Data quality</h2>
       <p className="nex-rail-sub">
-        Problems with the {noun} itself, found before any analysis ran. Each one
-        changes what the numbers mean, so clear these first. Click to see the rows.
+        Problems in the {noun} itself, found before the analysis ran. Each one
+        affects what the numbers mean, so it is worth fixing these first. Select
+        one to see the rows.
       </p>
       <ul className="nex-issues">
         {issues.map((q) => (

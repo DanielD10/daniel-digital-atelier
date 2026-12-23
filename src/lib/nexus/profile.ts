@@ -354,11 +354,11 @@ function collectColumnIssues(
       id: `missing:${profile.name}`,
       severity: profile.missing > 0.4 ? "high" : profile.missing > 0.15 ? "medium" : "low",
       column: profile.name,
-      title: `${pct(profile.missing)} of ${humanize(profile.name)} is empty`,
+      title: `${cap(humanize(profile.name))} is blank in ${pct(profile.missing)} of rows`,
       detail:
         profile.missing > 0.4
-          ? "Most rows have no value here. Any average over this column describes the minority that do."
-          : "Gaps this size move an average without changing the row count, so totals and means disagree.",
+          ? "Most rows have no value here, so any average for this column only describes the rows that do."
+          : "Blanks this common can shift an average without changing the row count, so totals and averages may not line up.",
       rowRefs: refs,
       affected: Math.round(profile.missing * total),
     });
@@ -383,7 +383,7 @@ function collectColumnIssues(
         profile.coercionFailures === 1 ? "" : "s"
       } in ${humanize(profile.name)} don't look like ${KIND_WORD[profile.kind]}`,
       detail:
-        "Mixed types in one column. These rows are skipped by every calculation below, silently, unless you look.",
+        "These entries don't match the rest of the column, so every calculation below leaves them out. Check whether they are typos or a different format.",
       rowRefs: refs,
       affected: profile.coercionFailures,
     });
@@ -409,11 +409,11 @@ function collectColumnIssues(
         id: `variants:${profile.name}`,
         severity: "medium",
         column: profile.name,
-        title: `${humanize(profile.name)} has the same value spelled more than one way`,
+        title: `${cap(humanize(profile.name))} has the same value spelled more than one way`,
         detail: `${variants
           .slice(0, 6)
           .map((v) => `"${v}"`)
-          .join(", ")} differ only by case or spacing, so they group separately and each looks smaller than it is.`,
+          .join(", ")} differ only in capitalization or spacing, so they are counted as separate groups and each looks smaller than it really is.`,
         rowRefs: refs,
         affected: refs.length,
       });
@@ -425,8 +425,8 @@ function collectColumnIssues(
       id: `constant:${profile.name}`,
       severity: "low",
       column: profile.name,
-      title: `${humanize(profile.name)} never changes`,
-      detail: "One value in every row. It can't explain variation in anything else.",
+      title: `${cap(humanize(profile.name))} has the same value in every row`,
+      detail: "A column that never changes can't explain differences in anything else.",
       rowRefs: [],
       affected: total,
     });
@@ -442,10 +442,10 @@ function collectTableIssues(table: Table, out: QualityIssue[]) {
       id: "malformed",
       severity: table.malformed / rows.length > 0.01 ? "high" : "low",
       title: `${table.malformed.toLocaleString()} row${
-        table.malformed === 1 ? "" : "s"
-      } didn't match the header width`,
+        table.malformed === 1 ? " has" : "s have"
+      } the wrong number of columns`,
       detail:
-        "Padded or trimmed to fit. Usually an unescaped delimiter inside a field, which means those rows are shifted by a column.",
+        "They were padded or trimmed to fit. This usually means a comma inside a field wasn't quoted, which shifts the rest of the row by one column.",
       rowRefs: [],
       affected: table.malformed,
     });
@@ -464,11 +464,12 @@ function collectTableIssues(table: Table, out: QualityIssue[]) {
     out.push({
       id: "duplicates",
       severity: dupes.length / rows.length > 0.02 ? "high" : "medium",
-      title: `${dupes.length.toLocaleString()} exact duplicate row${
-        dupes.length === 1 ? "" : "s"
-      }`,
+      title:
+        dupes.length === 1
+          ? "1 row is an exact duplicate"
+          : `${dupes.length.toLocaleString()} rows are exact duplicates`,
       detail:
-        "Identical across every column. Each one double-counts in sums and drags averages toward its own value.",
+        "Identical in every column. Each one is counted twice in totals and pulls averages toward its own value.",
       rowRefs: dupes.slice(0, LIMITS.auditRowCap),
       affected: dupes.length,
     });
@@ -477,4 +478,9 @@ function collectTableIssues(table: Table, out: QualityIssue[]) {
 
 function pct(x: number): string {
   return `${(x * 100).toFixed(x < 0.1 ? 1 : 0)}%`;
+}
+
+/** Sentence case for a title that opens with a column name. */
+function cap(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }

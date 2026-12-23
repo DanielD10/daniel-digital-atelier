@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { analyzeCsv } from "./analyze";
-import { briefing, chartCaption, howToRead, plainMeaning } from "./plain";
+import { briefing, chartCaption, flagName, howToRead, linkHeadline, periodLabel, plainMeaning, pluralOf, whenPhrase } from "./plain";
 import { buildDemoCsv } from "./demo";
 import type { Finding } from "./types";
 import {
@@ -149,5 +149,74 @@ describe("the reading guide explains the marks on the page", () => {
     for (const f of findings.filter((x) => x.scatter)) {
       expect(howToRead(f)!.mislead.toLowerCase()).toContain("cause");
     }
+  });
+});
+
+/*
+ * Readable by someone who isn't an analyst. These lock down the specific
+ * habits that made the cards read like a stats package: a column name
+ * opening a headline in lower case, a correlation coefficient in the
+ * middle of a sentence, and dates written the way a database stores them.
+ */
+describe("the reading layer is written for people", () => {
+  const ISO_DATE = /\b\d{4}-\d{2}(-\d{2})?\b/;
+
+  it("starts every headline with a capital or a number", () => {
+    for (const f of findings) {
+      expect(f.headline[0], f.headline).toMatch(/[A-Z0-9]/);
+    }
+  });
+
+  it("keeps statistics notation out of headlines", () => {
+    for (const f of findings) {
+      expect(f.headline, f.headline).not.toMatch(/\(r =|×|\bp ?[<=]/);
+    }
+  });
+
+  it("writes dates out instead of in database form", () => {
+    for (const f of findings) {
+      const texts = [f.headline, plainMeaning(f), briefing(f).say, ...briefing(f).doNext];
+      const g = howToRead(f);
+      if (g) texts.push(g.looking, g.read, g.mislead);
+      const c = chartCaption(f);
+      if (c) texts.push(c);
+      for (const t of texts) expect(t, `[${f.kind}] ${t}`).not.toMatch(ISO_DATE);
+    }
+  });
+});
+
+describe("the phrasing helpers", () => {
+  it("writes ISO periods as dates", () => {
+    expect(periodLabel("2025-05-26")).toBe("May 26, 2025");
+    expect(periodLabel("2025-09-01", "short")).toBe("Sep 1, 2025");
+    expect(periodLabel("2024-11")).toBe("November 2024");
+    expect(periodLabel("not a date")).toBe("not a date");
+  });
+
+  it("says when in the grain the series was built at", () => {
+    expect(whenPhrase("2025-05-26", "week")).toBe("in the week of May 26, 2025");
+    expect(whenPhrase("2024-11", "month")).toBe("in November 2024");
+    expect(whenPhrase("2025-05-26", "day")).toBe("on May 26, 2025");
+  });
+
+  it("names a yes/no rate without the verb", () => {
+    expect(flagName("is_refunded")).toBe("refunded");
+    expect(flagName("returned")).toBe("returned");
+  });
+
+  it("pluralises column names, and backs off where English won't", () => {
+    expect(pluralOf("region")).toBe("regions");
+    expect(pluralOf("category")).toBe("categories");
+    expect(pluralOf("customer segment")).toBe("customer segments");
+    expect(pluralOf("status")).toBe("status values");
+    expect(pluralOf("data")).toBe("data values");
+  });
+
+  it("puts a relationship's strength into words", () => {
+    expect(linkHeadline("units", "revenue", 0.84)).toBe("Units and revenue move closely together");
+    expect(linkHeadline("unit price", "revenue", 0.7)).toBe("Unit price and revenue tend to move together");
+    expect(linkHeadline("discount", "shipping days", -0.55)).toBe(
+      "Discount and shipping days move in opposite directions, but loosely",
+    );
   });
 });

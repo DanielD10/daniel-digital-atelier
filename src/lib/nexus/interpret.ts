@@ -1,4 +1,4 @@
-import { humanize } from "./plain";
+import { flagName, humanize, periodLabel } from "./plain";
 import type { Filter, Plan, Stat } from "./query";
 import type { ColumnProfile } from "./types";
 
@@ -319,8 +319,8 @@ export function interpret(
     return {
       plan: { op: "rate", flag: flag.name, groupBy: group?.name, filter: filters },
       reading: group
-        ? `How often ${humanize(flag.name)} is true, by ${humanize(group.name)}${filterNote}`
-        : `How often ${humanize(flag.name)} is true overall${filterNote}`,
+        ? `Share of rows marked ${flagName(flag.name)}, by ${humanize(group.name)}${filterNote}`
+        : `Share of rows marked ${flagName(flag.name)}${filterNote}`,
       sure: true,
     };
   }
@@ -342,7 +342,9 @@ export function interpret(
           b: { from: mid, to: span.max },
           filter: filters,
         },
-        reading: `${metric ? humanize(metric.name) : "Row count"} in ${span.min}–${mid} against ${mid}–${span.max}${filterNote}`,
+        reading: `${metric ? cap(humanize(metric.name)) : "Row count"} from ${periodLabel(span.min.slice(0, 10))} to ${periodLabel(
+          mid,
+        )}, against ${periodLabel(mid)} to ${periodLabel(span.max.slice(0, 10))}${filterNote}`,
         sure: false,
       };
     }
@@ -360,7 +362,7 @@ export function interpret(
         stat: (stat === "sum" ? "sum" : stat === "count" ? "count" : "median"),
         filter: filters,
       },
-      reading: `${metric ? `${stat} of ${humanize(metric.name)}` : "Row count"} over time${filterNote}`,
+      reading: `${metric ? cap(`${stat} of ${humanize(metric.name)}`) : "Row count"} over time${filterNote}`,
       sure: true,
     };
   }
@@ -407,8 +409,8 @@ export function interpret(
               ? `Number of rows by ${humanize(group.name)}${filterNote}`
               : `Number of rows${filterNote}`
             : group
-              ? `${stat} of ${humanize(target.name)} by ${humanize(group.name)}${filterNote}`
-              : `${stat} of ${humanize(target.name)}${filterNote}`,
+              ? cap(`${stat} of ${humanize(target.name)} by ${humanize(group.name)}${filterNote}`)
+              : cap(`${stat} of ${humanize(target.name)}${filterNote}`),
         sure: Boolean(metric),
       };
     }
@@ -455,4 +457,9 @@ function unreadable(columns: ColumnProfile[]): Unreadable {
       "I couldn't match that to a column in your file. Try naming a column directly — the panel on the right lists them all.",
     examples: examples.slice(0, 4),
   };
+}
+
+/** Sentence case for a reading that opens with a column name or a statistic. */
+function cap(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }

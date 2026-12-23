@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const limit = rateLimit(`nexus-rows:${clientKey(req.headers)}`, 60);
   if (!limit.allowed) {
-    return NextResponse.json({ error: "Slow down a moment." }, { status: 429 });
+    return NextResponse.json({ error: "Too many requests at once. Please wait a moment and try again." }, { status: 429 });
   }
 
   let body: { id?: unknown; rows?: unknown };

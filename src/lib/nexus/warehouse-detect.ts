@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { decompose, explain } from "./decompose";
 import { levelPhrase, rankFindings } from "./findings";
-import { humanize } from "./plain";
+import { flagName, humanize, linkHeadline, periodLabel, pluralOf, whenPhrase } from "./plain";
 import { changePoint, linearFit, mean, median } from "./stats";
 import {
   corrSql,
@@ -104,7 +104,7 @@ export async function analyzeWarehouse(
       id: "too-few-rows",
       severity: "high" as const,
       title: `Only ${rowCount} row${rowCount === 1 ? "" : "s"} — too few to draw conclusions from`,
-      detail: `Patterns need something to stand out from. Below ${LIMITS.minRowsForFindings} rows almost anything looks like a trend, so nothing is reported rather than reporting noise.`,
+      detail: `With fewer than ${LIMITS.minRowsForFindings} rows, almost anything can look like a pattern, so nothing is reported rather than reporting noise.`,
       rowRefs: [],
       affected: rowCount,
     });
@@ -164,9 +164,9 @@ function qualityFromProfile(columns: WarehouseColumn[], rowCount: number): Quali
         id: `missing:${c.name}`,
         severity: c.missing > 0.4 ? "high" : c.missing > 0.15 ? "medium" : "low",
         column: c.name,
-        title: `${(c.missing * 100).toFixed(c.missing < 0.1 ? 1 : 0)}% of ${humanize(c.name)} is empty`,
+        title: `${cap(humanize(c.name))} is blank in ${(c.missing * 100).toFixed(c.missing < 0.1 ? 1 : 0)}% of rows`,
         detail:
-          "Gaps this size move an average without changing the row count, so totals and means disagree.",
+          "Blanks this common can shift an average without changing the row count, so totals and averages may not line up.",
         rowRefs: [],
         affected: Math.round(c.missing * rowCount),
       });
@@ -176,8 +176,8 @@ function qualityFromProfile(columns: WarehouseColumn[], rowCount: number): Quali
         id: `constant:${c.name}`,
         severity: "low" as const,
         column: c.name,
-        title: `${humanize(c.name)} never changes`,
-        detail: "One value in every row. It can't explain variation in anything else.",
+        title: `${cap(humanize(c.name))} has the same value in every row`,
+        detail: "A column that never changes can't explain differences in anything else.",
         rowRefs: [],
         affected: rowCount,
       });
@@ -208,7 +208,10 @@ async function timeFindings(
     }
     if (series.values.length < 6) continue;
 
+    // `label` stays in the id so a finding keeps its identity between runs;
+    // `name` is what a reader sees.
     const label = metric ? humanize(metric.name) : "row volume";
+    const name = metric ? humanize(metric.name) : "row count";
     const cp = changePoint(series.values);
     const fit = linearFit(series.values.map((_, i) => i), series.values);
 
@@ -245,9 +248,10 @@ async function timeFindings(
         out.push({
           id: `shift:${dateCol.name}:${label}`,
           kind: "shift",
-          headline: `${cap(label)} ${cp.after > cp.before ? "rose" : "fell"} ${fmtPct(rel)} at ${
-            series.labels[cp.index]
-          } and stayed there`,
+          headline: `${cap(name)} ${cp.after > cp.before ? "rose" : "fell"} ${fmtPct(rel)} ${whenPhrase(
+            series.labels[cp.index],
+            grain,
+          )} and stayed there`,
           columns: metric ? [dateCol.name, metric.name] : [dateCol.name],
           impact: score({
             effect: Math.min(1, rel / 0.5),
@@ -273,7 +277,7 @@ async function timeFindings(
             markerIndex: cp.index,
           },
           breakdown: [
-            { label: `Before ${series.labels[cp.index]}`, value: round(cp.before) },
+            { label: `Before ${periodLabel(series.labels[cp.index])}`, value: round(cp.before) },
             { label: "After", value: round(cp.after) },
           ],
         });
@@ -308,9 +312,12 @@ async function timeFindings(
       out.push({
         id: `trend:${dateCol.name}:${label}`,
         kind: "trend",
-        headline: `${cap(label)} has moved ${total > 0 ? "up" : "down"} ${fmtPct(Math.abs(total))} ${
-          fit.r2 >= 0.7 ? "steadily across" : "on balance over"
-        } the window`,
+        headline:
+          fit.r2 >= 0.7
+            ? `${cap(name)} has ${total > 0 ? "climbed" : "declined"} steadily, ${total > 0 ? "up" : "down"} ${fmtPct(
+                Math.abs(total),
+              )} over the period`
+            : `${cap(name)} is ${total > 0 ? "up" : "down"} ${fmtPct(Math.abs(total))} over the period`,
         columns: metric ? [dateCol.name, metric.name] : [dateCol.name],
         impact: score({ effect: Math.min(1, Math.abs(total) / 0.75), coverage: 1, confidence: fit.r2 }),
         confidence: fit.r2,
@@ -388,7 +395,7 @@ async function segmentFindings(
       out.push({
         id: `segment:${cat.name}:${metric.name}`,
         kind: "relationship",
-        headline: `${levelPhrase(cat, worst.level)} runs ${fmtPct(relative)} ${
+        headline: `${levelPhrase(cat, worst.level)} typically runs ${fmtPct(relative)} ${
           worst.median > overall ? "above" : "below"
         } everything else on ${humanize(metric.name)}`,
         columns: [cat.name, metric.name],
@@ -400,7 +407,7 @@ async function segmentFindings(
           segmentMedian: round(worst.median),
           overallMedian: round(overall),
           rowsInSegment: worst.n,
-          note: "Medians computed per segment in the database, over every row.",
+          note: "Medians worked out for each group inside your database, over every row.",
         },
         rowRefs: [],
         sample: { column: cat.name, value: worst.level },
@@ -458,8 +465,8 @@ async function rateFindings(
       out.push({
         id: `rate:${flag.name}:${cat.name}`,
         kind: "imbalance",
-        headline: `${worst.level} is ${fmtPct(worst.rate)} ${humanize(flag.name)}${
-          times >= 1.5 ? ` — ${times.toFixed(1)}× the rest` : ""
+        headline: `${worst.level} has a ${fmtPct(worst.rate)} ${flagName(flag.name)} rate${
+          times >= 1.5 ? `, ${times.toFixed(1)} times the rate elsewhere` : ""
         }`,
         columns: [cat.name, flag.name],
         impact: score({ effect: Math.min(1, gap / 0.2), coverage, confidence }),
@@ -472,7 +479,7 @@ async function rateFindings(
           pointGapPct: round(gap * 100, 1),
           rowsInSegment: worst.n,
           zScore: round(worst.z, 1),
-          note: "Two-proportion z-test over every row, computed in the database.",
+          note: "Compared using a two-proportion z-test over every row, inside your database.",
         },
         rowRefs: [],
         sample: { column: cat.name, value: worst.level },
@@ -589,7 +596,7 @@ async function driverFindings(
           interactionPct: round(d.interactionPct, 0),
           biggestDriver: d.segments[0]?.label ?? "",
           explanation: explain(d, humanize(metric.name), humanize(cat.name)),
-          method: "Decomposed from per-segment averages computed in the database.",
+          method: "Split into its parts using each group's averages, worked out inside your database.",
         },
         rowRefs: [],
         sample: { column: cat.name, value: d.segments[0]?.label ?? null },
@@ -628,9 +635,7 @@ async function correlationFindings(ctx: Ctx, numeric: WarehouseColumn[]): Promis
       out.push({
         id: `rel:${cols[i].name}:${cols[j].name}`,
         kind: "relationship",
-        headline: `${humanize(cols[i].name)} and ${humanize(cols[j].name)} move ${
-          res.r > 0 ? "together" : "in opposite directions"
-        } (r = ${res.r.toFixed(2)})`,
+        headline: linkHeadline(humanize(cols[i].name), humanize(cols[j].name), res.r),
         columns: [cols[i].name, cols[j].name],
         impact: score({
           effect: Math.min(1, (Math.abs(res.r) - 0.4) / 0.5),
@@ -642,7 +647,7 @@ async function correlationFindings(ctx: Ctx, numeric: WarehouseColumn[]): Promis
         evidence: {
           pearson: round(res.r, 3),
           pairs: res.n,
-          note: "Association, not cause. Computed over every row in the table.",
+          note: "A link, not a cause. Worked out over every row in the table.",
         },
         rowRefs: [],
         sample: { column: null, value: null },
@@ -670,7 +675,7 @@ async function concentrationFindings(ctx: Ctx, cats: WarehouseColumn[]): Promise
     out.push({
       id: `conc:${cat.name}`,
       kind: "concentration",
-      headline: `3 of ${cat.distinct} ${humanize(cat.name)} values cover ${fmtPct(share)} of the table`,
+      headline: `3 of ${cat.distinct} ${pluralOf(humanize(cat.name))} make up ${fmtPct(share)} of all rows`,
       columns: [cat.name],
       impact: score({ effect: Math.min(1, (share - 0.7) / 0.3), coverage: share, confidence: 0.9 }),
       confidence: 0.9,
@@ -679,7 +684,7 @@ async function concentrationFindings(ctx: Ctx, cats: WarehouseColumn[]): Promise
         distinct: cat.distinct,
         top3SharePct: round(share * 100, 1),
         leaders: levels.slice(0, 3).map((l) => l.value).join(", "),
-        note: "Counted over every row, in the database.",
+        note: "Counted over every row, inside your database.",
       },
       rowRefs: [],
       sample: { column: cat.name, value: levels[0]?.value ?? null },

@@ -53,7 +53,7 @@ export async function POST(req: Request) {
   const dataset = typeof body.dataset === "string" ? body.dataset.trim().slice(0, 160) : "";
 
   if (name.length < 2) {
-    return NextResponse.json({ error: "A name, so I know who I'm talking to." }, { status: 400 });
+    return NextResponse.json({ error: "Please add your name." }, { status: 400 });
   }
   if (!EMAIL_RE.test(email)) {
     return NextResponse.json({ error: "That email doesn't look right." }, { status: 400 });

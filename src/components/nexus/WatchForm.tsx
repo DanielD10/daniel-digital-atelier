@@ -44,9 +44,9 @@ export default function WatchForm({ dataset }: { dataset: string }) {
       <section className="nex-watch is-done">
         <h2 className="nex-rail-title">Watching</h2>
         <p>
-          You&apos;ll get a {cadence === "weekly" ? "weekly" : "monthly"} read on{" "}
-          <strong>{dataset}</strong> at {email}. Upload the file again whenever it updates and
-          the next digest covers what changed.
+          You&apos;ll get a {cadence === "weekly" ? "weekly" : "monthly"} update on{" "}
+          <strong>{dataset}</strong> at {email}. Upload the file again whenever it changes, and
+          the next email will cover what moved.
         </p>
       </section>
     );
@@ -56,8 +56,8 @@ export default function WatchForm({ dataset }: { dataset: string }) {
     <form className="nex-watch" onSubmit={submit}>
       <h2 className="nex-rail-title">Keep an eye on this</h2>
       <p className="nex-rail-sub">
-        Get a short read on <strong>{dataset}</strong> by email, with what moved since
-        last time. Upload the file again when it updates.
+        Get a short email update on <strong>{dataset}</strong> showing what changed since
+        last time. Upload the file again whenever it changes.
       </p>
       <input
         type="email"

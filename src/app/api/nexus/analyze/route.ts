@@ -35,7 +35,7 @@ export async function POST(req: Request) {
   const limit = rateLimit(`nexus-analyze:${clientKey(req.headers)}`, 12);
   if (!limit.allowed) {
     return NextResponse.json(
-      { error: "Too many uploads in a row. Give it a minute." },
+      { error: "Too many uploads in a row. Please wait a minute and try again." },
       { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
     );
   }
@@ -102,9 +102,9 @@ export async function POST(req: Request) {
   if (body.csv.length > ent.maxBytes) {
     return NextResponse.json(
       {
-        error: `That file is ${(body.csv.length / 1024 / 1024).toFixed(1)}MB and the sampler stops at ${
+        error: `That file is ${(body.csv.length / 1024 / 1024).toFixed(1)} MB. The free version accepts files up to ${
           ent.maxBytes / 1024 / 1024
-        }MB.`,
+        } MB.`,
         ceiling: "size",
         beyond: BEYOND,
       },
@@ -126,7 +126,7 @@ export async function POST(req: Request) {
   if (newlines > ent.maxRows * 1.05) {
     return NextResponse.json(
       {
-        error: `That's roughly ${newlines.toLocaleString()} rows. The sampler stops at ${ent.maxRows.toLocaleString()}.`,
+        error: `That's roughly ${newlines.toLocaleString("en-US")} rows. The free version handles up to ${ent.maxRows.toLocaleString("en-US")}.`,
         ceiling: "rows",
         beyond: BEYOND,
       },
@@ -187,7 +187,7 @@ export async function POST(req: Request) {
     }
     console.error("[nexus] analyze threw", err);
     return NextResponse.json(
-      { error: "Couldn't read that file. It may not be delimited text." },
+      { error: "Couldn't read that file. Make sure it's a CSV, TSV or Excel (.xlsx) file." },
       { status: 422 },
     );
   }
@@ -237,7 +237,7 @@ export async function POST(req: Request) {
     ...(atCeiling
       ? {
           ceiling: "datasets",
-          ceilingNote: `The sampler keeps ${ent.maxDatasets} datasets per browser. This one is analysed but not saved.`,
+          ceilingNote: `The free version keeps ${ent.maxDatasets} datasets per browser. This one was analyzed but not saved.`,
           beyond: BEYOND,
         }
       : {}),

@@ -56,10 +56,10 @@ export function UnlockPanel({
       <div className="nex-lock">
         <p className="nex-lock-why">{reason}</p>
         <button type="button" className="nex-btn" onClick={() => setOpen(true)}>
-          Unlock the brief and Ask
+          Unlock the summary and questions
         </button>
         <p className="nex-lock-foot">
-          One name and an email. No account, no password, nothing to cancel.
+          Just a name and an email. No account, no password, nothing to cancel.
         </p>
       </div>
     );
@@ -104,7 +104,7 @@ export function UnlockPanel({
         </button>
       </div>
       <p className="nex-lock-foot">
-        This goes straight to Daniel, and nowhere else. No list, no sequence.
+        This goes straight to Daniel and nowhere else. You won&apos;t be added to a mailing list.
       </p>
     </form>
   );

@@ -58,8 +58,8 @@ export async function POST(req: Request) {
         {
           error: identified ? "quota" : "locked",
           reason: identified
-            ? "You've used today's model-written briefs. The allowance resets 24 hours after the first one."
-            : "That's the free allowance of model-written briefs for this browser. Tell me who you are and it goes up.",
+            ? "You've used today's AI-written summaries. The allowance resets 24 hours after the first one."
+            : "That's the free allowance of AI-written summaries for this browser. Tell me who you are and it goes up.",
         },
         { status: identified ? 429 : 402 },
       );

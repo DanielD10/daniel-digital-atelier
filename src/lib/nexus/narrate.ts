@@ -1,5 +1,5 @@
 import { plainMeaning } from "./plain";
-import type { Analysis, Finding, QualityIssue } from "./types";
+import type { Analysis, Finding } from "./types";
 
 /**
  * The narration layer.
@@ -121,57 +121,54 @@ function templated(analysis: Analysis): string {
   const paras: string[] = [];
   const serious = analysis.quality.filter((q) => q.severity !== "low");
 
+  /*
+   * Headlines and issue titles go in as whole sentences, never spliced
+   * into the middle of one. Splicing meant lower-casing their first
+   * letter, which is right for a column name and wrong for a group
+   * name: "west has a 19% returned rate".
+   */
   if (serious.length > 0) {
+    const shown = serious.slice(0, 3);
+    const one = shown.length === 1;
     paras.push(
-      `Start with the file itself: ${joinList(serious.slice(0, 3).map(lowerFirst))}. ` +
-        `Each of those changes what the numbers below mean, so they are worth clearing before you act on anything else.`,
+      `Start with the file itself. ${shown.map((q) => sentence(q.title)).join(" ")} ` +
+        `${one ? "This affects" : "These affect"} what the numbers below mean, so ${one ? "it is" : "they are"} worth ` +
+        `fixing before you act on anything else.`,
     );
   }
 
   const [first, ...rest] = analysis.findings;
   if (first) {
     const meaning = plainMeaning(first);
-    paras.push(
-      `The thing most worth your attention: ${lowerFirstStr(first.headline)}. ` +
-        (meaning || ""),
-    );
+    paras.push(`Most important: ${sentence(first.headline)}${meaning ? ` ${meaning}` : ""}`);
   }
 
   const next = rest.slice(0, 2);
   if (next.length > 0) {
+    const more = rest.length - next.length;
+    const both = next.length > 1;
     paras.push(
-      `After that${next.length > 1 ? ", two things" : ""}: ` +
-        `${next.map((f) => lowerFirstStr(f.headline)).join("; and ")}. ` +
-        (rest.length > next.length
-          ? `${rest.length - next.length} further ${
-              rest.length - next.length === 1 ? "finding is" : "findings are"
-            } below, each with the arithmetic and the rows behind it.`
-          : `Both are set out below with the arithmetic and the rows behind them.`),
+      `${both ? "Two more worth knowing" : "Also worth knowing"}: ${next.map((f) => sentence(f.headline)).join(" ")} ` +
+        (more > 0
+          ? `${more} further ${more === 1 ? "finding is" : "findings are"} listed below, each with its calculations and the rows behind it.`
+          : `${both ? "Both are" : "It is"} set out below with the calculations and the rows behind ${both ? "them" : "it"}.`),
     );
   }
 
   if (paras.length === 0) {
     return (
-      `${analysis.table.rows.toLocaleString()} rows across ${analysis.table.columns} columns, and nothing in them ` +
-      `cleared the bar for a reportable pattern. That is itself worth knowing: the file is internally consistent ` +
-      `and unremarkable, with no step changes, no segment behaving differently from the rest, and no data-quality ` +
-      `problems large enough to distort an average.`
+      `Across ${analysis.table.rows.toLocaleString("en-US")} rows and ${analysis.table.columns} columns, nothing stood out ` +
+      `strongly enough to report. That is useful to know: the file is consistent and steady, with no sudden changes, ` +
+      `no group behaving differently from the rest, and no data problems large enough to distort an average.`
     );
   }
   return paras.join("\n\n");
 }
 
-function lowerFirstStr(s: string): string {
-  return s.charAt(0).toLowerCase() + s.slice(1);
-}
-
-function lowerFirst(q: QualityIssue): string {
-  return q.title.charAt(0).toLowerCase() + q.title.slice(1);
-}
-
-function joinList(items: string[]): string {
-  if (items.length <= 1) return items[0] ?? "";
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+/** A headline or issue title, punctuated as a sentence of its own. */
+function sentence(s: string): string {
+  const t = s.trim();
+  return /[.!?]$/.test(t) ? t : `${t}.`;
 }
 
 export type { Finding };

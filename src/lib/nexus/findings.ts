@@ -12,7 +12,7 @@ import {
   topShare,
 } from "./stats";
 import { decompose, explain, type Decomposition } from "./decompose";
-import { humanize } from "./plain";
+import { flagName, humanize, linkHeadline, periodLabel, pluralOf, whenPhrase } from "./plain";
 import type { ProfileResult } from "./profile";
 import { LIMITS, type ColumnProfile, type Finding, type Table } from "./types";
 
@@ -498,7 +498,11 @@ function detectShifts(ctx: Ctx): Finding[] {
         continue;
       }
 
+      // `label` stays in the id so a finding keeps its identity between runs;
+      // `name` is what a reader sees.
       const label = numCol ? humanize(numCol.name) : "row volume";
+      const name = numCol ? humanize(numCol.name) : "row count";
+      const grain = chooseGrain(dateCol.temporal!.spanDays).grain;
       const dir = cp.after > cp.before ? "rose" : "fell";
       const confidence = Math.min(1, cp.magnitude / 8);
       // Later breaks matter more — a step two years ago is history.
@@ -507,7 +511,7 @@ function detectShifts(ctx: Ctx): Finding[] {
       out.push({
         id: `shift:${dateCol.name}:${label}`,
         kind: "shift",
-        headline: `${cap(label)} ${dir} ${fmtPct(rel)} at ${series.labels[cp.index]} and stayed there`,
+        headline: `${cap(name)} ${dir} ${fmtPct(rel)} ${whenPhrase(series.labels[cp.index], grain)} and stayed there`,
         columns: numCol ? [dateCol.name, numCol.name] : [dateCol.name],
         impact: score({ effect: Math.min(1, rel / 0.5), coverage: 1, confidence, recency }),
         confidence,
@@ -526,7 +530,7 @@ function detectShifts(ctx: Ctx): Finding[] {
         rowRefs: rowsFor(series, Math.max(0, cp.index - 2), cp.index + 4),
         series: { labels: series.labels, values: series.values.map((v) => round(v)), markerIndex: cp.index },
         breakdown: [
-          { label: `Before ${series.labels[cp.index]}`, value: round(cp.before) },
+          { label: `Before ${periodLabel(series.labels[cp.index])}`, value: round(cp.before) },
           { label: `After`, value: round(cp.after) },
         ],
       });
@@ -581,14 +585,17 @@ function detectTrends(ctx: Ctx): Finding[] {
       }
 
       const label = numCol ? humanize(numCol.name) : "row volume";
+      const name = numCol ? humanize(numCol.name) : "row count";
       // Hedge the wording to the fit. "Steadily" is a claim about scatter.
-      const manner = fit.r2 >= 0.7 ? "steadily across" : "on balance over";
+      const amount = fmtPct(Math.abs(total));
+      const headline =
+        fit.r2 >= 0.7
+          ? `${cap(name)} has ${total > 0 ? "climbed" : "declined"} steadily, ${total > 0 ? "up" : "down"} ${amount} over the period`
+          : `${cap(name)} is ${total > 0 ? "up" : "down"} ${amount} over the period`;
       out.push({
         id: `trend:${dateCol.name}:${label}`,
         kind: "trend",
-        headline: `${cap(label)} has moved ${total > 0 ? "up" : "down"} ${fmtPct(
-          Math.abs(total),
-        )} ${manner} the window`,
+        headline,
         columns: numCol ? [dateCol.name, numCol.name] : [dateCol.name],
         impact: score({
           effect: Math.min(1, Math.abs(total) / 0.75),
@@ -743,7 +750,7 @@ function detectParadoxes(ctx: Ctx): Finding[] {
             : {}),
           explanation: drivers
             ? explain(drivers, humanize(numCol.name), humanize(catCol.name))
-            : `The mix shifted toward ${catCol.name} levels that sit at a different ${numCol.name}, so the total moved without any segment doing so.`,
+            : `The mix shifted toward ${pluralOf(humanize(catCol.name))} with a different typical ${humanize(numCol.name)}, so the total moved even though no single group did.`,
           method:
             "The three effects above add up to the total change exactly, with nothing left over.",
         },
@@ -817,9 +824,9 @@ function detectMixShifts(ctx: Ctx): Finding[] {
     out.push({
       id: `mix:${catCol.name}`,
       kind: "imbalance",
-      headline: `${levelPhrase(catCol, biggest.label)} went from ${fmtPct(biggest.from)} to ${fmtPct(
-        biggest.to,
-      )} of all rows`,
+      headline: `${levelPhrase(catCol, biggest.label)} ${biggest.to < biggest.from ? "fell" : "grew"} from ${fmtPct(
+        biggest.from,
+      )} to ${fmtPct(biggest.to)} of all rows`,
       columns: [dateCol.name, catCol.name],
       impact: score({
         effect: Math.min(1, Math.abs(biggest.delta) / 0.3),
@@ -958,7 +965,7 @@ function detectSegmentGaps(ctx: Ctx): Finding[] {
       out.push({
         id: `segment:${catCol.name}:${numCol.name}`,
         kind: "relationship",
-        headline: `${levelPhrase(catCol, worst.label)} runs ${fmtPct(
+        headline: `${levelPhrase(catCol, worst.label)} typically runs ${fmtPct(
           Math.abs(worst.med - globalMedian) / Math.max(1e-9, Math.abs(globalMedian)),
         )} ${worst.med > globalMedian ? "above" : "below"} everything else on ${humanize(numCol.name)}`,
         columns: [catCol.name, numCol.name],
@@ -1063,8 +1070,8 @@ function detectRateGaps(ctx: Ctx): Finding[] {
       out.push({
         id: `rate:${flag.name}:${catCol.name}`,
         kind: "imbalance",
-        headline: `${worst.label} is ${fmtPct(worst.rate)} ${humanize(flag.name)}${
-          times >= 1.5 ? ` — ${times.toFixed(1)}× the rest` : ""
+        headline: `${worst.label} has a ${fmtPct(worst.rate)} ${flagName(flag.name)} rate${
+          times >= 1.5 ? `, ${times.toFixed(1)} times the rate elsewhere` : ""
         }`,
         columns: [catCol.name, flag.name],
         impact: score({ effect: Math.min(1, absGap / 0.2), coverage, confidence }),
@@ -1077,7 +1084,7 @@ function detectRateGaps(ctx: Ctx): Finding[] {
           pointGapPct: round(absGap * 100, 1),
           rowsInSegment: worst.n,
           zScore: round(worst.z, 1),
-          note: "Two-proportion z-test against the rest of the table, so segment size is already priced in.",
+          note: "Compared with the rest of the table using a two-proportion z-test, which takes the size of each group into account.",
         },
         rowRefs: refs,
         breakdown: [...groups.entries()]
@@ -1132,9 +1139,7 @@ function detectRelationships(ctx: Ctx): Finding[] {
       out.push({
         id: `rel:${cols[i].name}:${cols[j].name}`,
         kind: "relationship",
-        headline: `${humanize(cols[i].name)} and ${humanize(cols[j].name)} move ${
-          r > 0 ? "together" : "in opposite directions"
-        } (r = ${r.toFixed(2)})`,
+        headline: linkHeadline(humanize(cols[i].name), humanize(cols[j].name), r),
         columns: [cols[i].name, cols[j].name],
         impact: score({ effect: Math.min(1, (Math.abs(r) - 0.4) / 0.5), coverage, confidence }),
         confidence,
@@ -1144,7 +1149,7 @@ function detectRelationships(ctx: Ctx): Finding[] {
           spearman: round(r2, 3),
           pValue: p < 1e-4 ? "<0.0001" : round(p, 4),
           pairs: xs.length,
-          note: "Association, not cause. Both may follow something absent from this table.",
+          note: "A link, not a cause. Both columns may be following something that isn't in this table.",
         },
         rowRefs: refs,
         scatter: sampleScatter(xs, ys, cols[i].name, cols[j].name),
@@ -1277,9 +1282,9 @@ function detectRatios(ctx: Ctx): Finding[] {
         out.push({
           id: `ratio:${num.name}/${den.name}:${catCol.name}`,
           kind: "relationship",
-          headline: `${levelPhrase(catCol, worst.label)} runs ${fmtPct(Math.abs(gap))} ${
-            gap > 0 ? "over" : "under"
-          } on ${humanize(num.name)} against ${humanize(den.name)}`,
+          headline: `${levelPhrase(catCol, worst.label)} is ${fmtPct(Math.abs(gap))} ${
+            gap > 0 ? "higher" : "lower"
+          } than everything else on ${humanize(num.name)} per ${humanize(den.name)}`,
           columns: [catCol.name, num.name, den.name],
           impact: score({
             effect: Math.min(1, Math.abs(gap) / 0.3),
@@ -1295,7 +1300,7 @@ function detectRatios(ctx: Ctx): Finding[] {
             differencePct: round(gap * 100, 1),
             rowsInSegment: worst.n,
             ksStatistic: round(worst.d, 3),
-            note: `Computed per row as ${num.name} ÷ ${den.name}, then compared across ${catCol.name}. Neither column shows this on its own.`,
+            note: `Worked out for each row as ${humanize(num.name)} divided by ${humanize(den.name)}, then compared across ${pluralOf(humanize(catCol.name))}. Neither column shows this on its own.`,
           },
           rowRefs: refs,
           breakdown: levels
@@ -1345,8 +1350,8 @@ function detectOutliers(ctx: Ctx): Finding[] {
       id: `outlier:${col.name}`,
       kind: "outlier",
       headline: `${s.outlierCount.toLocaleString()} extreme ${
-        s.outlierCount === 1 ? "value" : "values"
-      } in ${humanize(col.name)} carry ${fmtPct(pull)} of its total`,
+        s.outlierCount === 1 ? "value accounts" : "values account"
+      } for ${fmtPct(pull)} of the ${humanize(col.name)} total`,
       columns: [col.name],
       impact: score({ effect: Math.min(1, pull / 0.3), coverage: Math.max(share, 0.01), confidence }),
       confidence,
@@ -1360,7 +1365,7 @@ function detectOutliers(ctx: Ctx): Finding[] {
         mostExtreme: round(extreme),
         shareOfTotalPct: round(pull * 100, 1),
         count: s.outlierCount,
-        note: "Fences are median ± 3·MAD, so the outliers aren't setting their own threshold.",
+        note: "The limits sit three typical spreads either side of the median, so extreme values can't shift their own threshold.",
       },
       rowRefs: refs,
     });
@@ -1389,7 +1394,7 @@ function detectConcentration(ctx: Ctx): Finding[] {
     out.push({
       id: `conc:${col.name}`,
       kind: "concentration",
-      headline: `3 of ${c.distinct} ${humanize(col.name)} values cover ${fmtPct(share)} of the table`,
+      headline: `3 of ${c.distinct} ${pluralOf(humanize(col.name))} make up ${fmtPct(share)} of all rows`,
       columns: [col.name],
       impact: score({ effect: Math.min(1, (share - 0.7) / 0.3), coverage: share, confidence: 0.9 }),
       confidence: 0.9,
@@ -1399,7 +1404,7 @@ function detectConcentration(ctx: Ctx): Finding[] {
         top3SharePct: round(share * 100, 1),
         leaders: leaders.join(", "),
         balance: round(c.balance, 3),
-        note: "The long tail here is thin enough that per-level averages outside the top few rest on very few rows.",
+        note: "Outside the top few, each value has so few rows that averages for it aren't reliable.",
       },
       rowRefs: refs,
       breakdown: c.top.slice(0, 8).map((t) => ({ label: t.value, value: t.count })),
@@ -1435,9 +1440,7 @@ function detectCalendarGaps(ctx: Ctx): Finding[] {
     out.push({
       id: `gap:${dateCol.name}`,
       kind: "gap",
-      headline: `${totalMissing} ${grain}${totalMissing === 1 ? "" : "s"} in ${
-        humanize(dateCol.name)
-      } have no rows at all`,
+      headline: `${totalMissing} ${grain}${totalMissing === 1 ? " has" : "s have"} no rows at all`,
       columns: [dateCol.name],
       /*
        * Coverage is 1, not the share of periods missing, and that is

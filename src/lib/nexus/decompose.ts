@@ -1,3 +1,5 @@
+import { pluralOf } from "./plain";
+
 /**
  * Why a number moved.
  *
@@ -171,16 +173,18 @@ export function decompose(slice: PeriodSlice): Decomposition | null {
 /** One-line summary of what moved the number. */
 export function explain(d: Decomposition, metric: string, segment: string): string {
   const dir = d.delta > 0 ? "up" : "down";
+  const groups = pluralOf(segment);
+  const what = metric.charAt(0).toUpperCase() + metric.slice(1);
   if (d.opposed) {
     const mixWon = Math.abs(d.mixPct) > Math.abs(d.ratePct);
     return (
-      `${metric} went ${dir} because the mix of ${segment} shifted, not because ` +
-      `${segment} values moved — the balance contributed ${d.mixPct.toFixed(0)}% of the change ` +
-      `while the values themselves pulled ${d.ratePct.toFixed(0)}% the other way` +
-      (mixWon ? "." : ", and the two nearly cancelled.")
+      `${what} went ${dir} because the mix of ${groups} shifted, not because the ${groups} themselves changed. ` +
+      `The shift in mix accounts for ${d.mixPct.toFixed(0)}% of the change, while changes within the ${groups} ` +
+      `pulled ${Math.abs(d.ratePct).toFixed(0)}% the other way` +
+      (mixWon ? "." : ", so the two nearly cancel out.")
     );
   }
   return Math.abs(d.mixPct) > Math.abs(d.ratePct)
-    ? `${metric} went ${dir} mostly through a change in the mix of ${segment} (${d.mixPct.toFixed(0)}% of the move).`
-    : `${metric} went ${dir} mostly because ${segment} values themselves changed (${d.ratePct.toFixed(0)}% of the move).`;
+    ? `${what} went ${dir} mostly because the mix of ${groups} changed (${d.mixPct.toFixed(0)}% of the move).`
+    : `${what} went ${dir} mostly because the ${groups} themselves changed (${d.ratePct.toFixed(0)}% of the move).`;
 }

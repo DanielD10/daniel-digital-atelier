@@ -54,7 +54,7 @@ export default function SinceLast({ diff }: { diff: RunDiff }) {
         <ul className="nex-since-list">
           {gone.map((c) => (
             <li key={c.id} className="nex-since-item is-resolved">
-              <span className="nex-since-tag">Gone</span>
+              <span className="nex-since-tag">Resolved</span>
               <span>{c.headline}</span>
             </li>
           ))}

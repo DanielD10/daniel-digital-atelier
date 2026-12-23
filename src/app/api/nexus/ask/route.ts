@@ -55,7 +55,7 @@ export async function POST(req: Request) {
   const limit = rateLimit(`nexus-ask:${clientKey(req.headers)}`, 8);
   if (!limit.allowed) {
     return NextResponse.json(
-      { error: "Too many questions at once. Give it a minute." },
+      { error: "Too many questions at once. Please wait a minute and try again." },
       { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
     );
   }

@@ -25,7 +25,7 @@ const project = getProject("nexus")!;
 export const metadata: Metadata = {
   title: "NEXUS",
   description:
-    "A data intelligence panel that interrogates a table instead of waiting to be asked, and opens the rows behind every claim it makes.",
+    "A data analysis panel that finds what matters in your data without waiting to be asked, and shows the exact rows behind every finding.",
   alternates: { canonical: "/work/nexus" },
   openGraph: {
     title: `NEXUS — ${project.kind}`,
@@ -59,9 +59,9 @@ export default async function NexusPage() {
             <div className="nex-hero-row">
               <h1 className="nex-title">NEXUS</h1>
               <p className="nex-standfirst">
-                Every analytics tool makes you ask the question. <strong>This one asks them
-                all first</strong>, ranks what it finds by how much it should change your
-                mind, and opens the rows behind every claim.
+                Most analytics tools wait for you to ask the right question. <strong>NEXUS
+                asks them all first</strong>, ranks what it finds by how much it matters,
+                and shows you the exact rows behind every finding.
               </p>
             </div>
           </div>
@@ -70,40 +70,43 @@ export default async function NexusPage() {
 
         <section className="nex-thesis">
           <div className="nex-thesis-item">
-            <h3>Why nobody ships this</h3>
+            <h3>Why most tools stay quiet</h3>
             <p>
-              A dashboard that volunteers conclusions can be wrong, and a vendor whose
-              dashboard is wrong once loses the account. A chart that just sits there is
-              never wrong. So the category stays passive, and the recent wave of AI
-              features bolted text-to-SQL onto the same grid — which still only helps if
-              you already know what to ask.
+              A dashboard that draws its own conclusions can get one wrong, and one
+              wrong call can cost a vendor the client. A chart that only displays
+              numbers can&apos;t be wrong, so most tools stop there. Newer AI features let
+              you type a question instead of building a report, but they still only
+              help if you already know what to ask.
             </p>
           </div>
           <div className="nex-thesis-item">
-            <h3>The way out</h3>
+            <h3>Show the evidence</h3>
             <p>
-              The fix for &ldquo;it might be wrong&rdquo; isn&apos;t staying quiet, it&apos;s showing the
-              work. Every claim here traces to the exact rows that produced it in one
-              click. Once a reader can check you, being assertive stops being a risk —
-              that&apos;s what separates an instrument panel from a spreadsheet.
+              The answer to &ldquo;what if it&apos;s wrong?&rdquo; isn&apos;t to say less. It&apos;s to
+              show the evidence. Every finding links to the exact rows that produced
+              it, one click away. When anyone can check the result, a clear conclusion
+              stops being a risk.
             </p>
           </div>
           <div className="nex-thesis-item">
-            <h3>Statistics find it, the model says it</h3>
+            <h3>Proven math, plain English</h3>
             <p>
-              Change-point detection, rank correlation, two-proportion tests and robust
-              outlier fences do the finding — deterministic, reproducible, auditable.
-              Claude only phrases the result and turns typed questions into a validated
-              query plan. It never sees a row and never produces a number.
+              Established statistical tests do the finding: they catch a number that
+              jumps and stays changed, two measures that move together, a group that
+              differs from the rest, and values far outside the norm. The same file
+              always gives the same results. Where AI is used, it only puts results
+              into words or turns a typed question into a query. It never sees your
+              rows and never produces a number.
             </p>
           </div>
           <div className="nex-thesis-item">
-            <h3>Built to be checked</h3>
+            <h3>Most important first</h3>
             <p>
-              Ranking is the product. Impact is effect size weighted by how much of the
-              table a finding covers and how confident the test is, which keeps a wild
-              swing across twenty rows below a moderate one across half the data. Noise
-              is filtered out rather than padded in.
+              Findings are ranked by how much they should matter to you: how big the
+              effect is, how much of your data it covers, and how certain the test is.
+              A dramatic swing across twenty rows ranks below a moderate one across
+              half your data. Weak or noisy results are left out, not listed to fill
+              space.
             </p>
           </div>
         </section>

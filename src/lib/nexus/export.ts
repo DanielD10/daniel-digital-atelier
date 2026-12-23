@@ -1,4 +1,4 @@
-import { briefing, EVIDENCE_PLAIN, humanize, KIND_LABEL, plainMeaning } from "./plain";
+import { briefing, EVIDENCE_PLAIN, humanize, kindLabel, plainMeaning } from "./plain";
 import type { Analysis, Finding } from "./types";
 
 /**
@@ -41,7 +41,7 @@ export function findingsCsv(analysis: Analysis, datasetName: string): string {
       [
         String(i + 1),
         f.kind,
-        KIND_LABEL[f.kind] ?? f.kind,
+        kindLabel(f) ?? f.kind,
         f.headline,
         plainMeaning(f),
         f.columns.map(humanize).join("; "),
