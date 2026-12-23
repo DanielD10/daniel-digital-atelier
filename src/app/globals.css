@@ -603,19 +603,18 @@ body[data-racing] .mast {
   change, change them here too.
 */
 .art-nexus {
-  /* The cover is the instrument itself: the readout, the change-point
-     finding and the paradox finding, cloned from the live case page and
-     photographed at an angle in this same glow. The gradients under it
-     are what it was shot on, so the card holds its colour while it loads.
-     Anchored to the top, where the readout sits; the bottom is dark on
-     purpose, for the card's text. */
+  /* The cover is the instrument as a hologram: the readout, the
+     change-point finding and the paradox finding, cloned from the live
+     case page and drawn as see-through panels with lit edges, floating
+     over a glowing grid that runs to the horizon. The gradients under it
+     are the dark it was shot on and the horizon's glow, so the card
+     holds its look while it loads. Anchored to the top, where the
+     readout sits; the floor is low and dim on purpose, for the card's
+     text. */
   background:
     url("/images/projects/nexus-art.webp") 50% 0% / cover no-repeat,
-    /* The instrument glow, and a wider soft bloom under it so the
-       green reads as lit depth rather than one bright spot. */
-    radial-gradient(42% 42% at 70% 38%, rgba(56, 224, 155, 0.3), transparent 66%),
-    radial-gradient(80% 74% at 62% 46%, rgba(34, 156, 109, 0.26), transparent 74%),
-    linear-gradient(150deg, #11442f 0%, #0b2c20 54%, #04150e 100%);
+    radial-gradient(70% 16% at 50% 58%, rgba(57, 255, 159, 0.2), transparent 70%),
+    radial-gradient(120% 70% at 55% 52%, #04140d 0%, #020a07 55%, #010403 100%);
 }
 .art-aide {
   /* The stage itself, mid-scene: the customer's texts and the owner's
@@ -806,7 +805,7 @@ body[data-racing] .mast {
 @media (max-width: 760px) {
   .art-aide { background-position: 4% 0%, center, center; }
   /* Portrait: keep the finding's headline and the step in its line. */
-  .art-nexus { background-position: 10% 0%, center, center, center; }
+  .art-nexus { background-position: 10% 0%, center, center; }
 }
 
 /*
