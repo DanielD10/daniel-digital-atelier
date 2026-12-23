@@ -603,7 +603,14 @@ body[data-racing] .mast {
   change, change them here too.
 */
 .art-nexus {
+  /* The cover is the instrument itself: the readout, the change-point
+     finding and the paradox finding, cloned from the live case page and
+     photographed at an angle in this same glow. The gradients under it
+     are what it was shot on, so the card holds its colour while it loads.
+     Anchored to the top, where the readout sits; the bottom is dark on
+     purpose, for the card's text. */
   background:
+    url("/images/projects/nexus-art.webp") 50% 0% / cover no-repeat,
     /* The instrument glow, and a wider soft bloom under it so the
        green reads as lit depth rather than one bright spot. */
     radial-gradient(42% 42% at 70% 38%, rgba(56, 224, 155, 0.3), transparent 66%),
@@ -798,6 +805,8 @@ body[data-racing] .mast {
 /* A portrait crop of a square shot: keep the phone, which is the story. */
 @media (max-width: 760px) {
   .art-aide { background-position: 4% 0%, center, center; }
+  /* Portrait: keep the finding's headline and the step in its line. */
+  .art-nexus { background-position: 10% 0%, center, center, center; }
 }
 
 /*
