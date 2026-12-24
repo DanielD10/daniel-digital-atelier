@@ -31,6 +31,14 @@ export type Emitter = {
   chip?: Vec;
   /** The whole body as capsules [a, b, radius], for full-body effects. */
   body?: [Vec, Vec, number][];
+  /**
+   * The body's exact outline as filled shapes in stage px, when it is
+   * known (the demo runner). Glows and auras trace it; without it they
+   * fall back to the capsules.
+   */
+  silhouette?: Path2D[];
+  /** The worn piece's own shape in stage px: fire and glow come off it. */
+  garment?: Path2D[];
   /** Both knees, when they can be seen. */
   knees?: Vec[];
   /** Which garment the path traces. */
@@ -43,6 +51,12 @@ export type Emitter = {
 };
 
 export interface Effect {
+  /**
+   * Set on a second effect that plays under the unit's own one (the body
+   * glow that comes with an Ultra or Secret pull): it stays quiet so the
+   * lead effect reads.
+   */
+  accent?: boolean;
   /** intensity 0..1 — ramps in when a unit is tapped. */
   update(dt: number, emitter: Emitter | null, intensity: number): void;
   draw(ctx: CanvasRenderingContext2D): void;
@@ -264,6 +278,40 @@ export function quad(p0: Vec, p1: Vec, p2: Vec, t: number): Vec {
     y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y,
   };
 }
+/** the body's capsules as one filled shape, fattened by `grow` */
+export function capsulesPath(body: [Vec, Vec, number][], grow = 0): Path2D {
+  const p = new Path2D();
+  for (const [a, b, r0] of body) {
+    const r = r0 + grow;
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    p.moveTo(a.x + Math.cos(ang + Math.PI / 2) * r, a.y + Math.sin(ang + Math.PI / 2) * r);
+    p.arc(a.x, a.y, r, ang + Math.PI / 2, ang + (3 * Math.PI) / 2);
+    p.arc(b.x, b.y, r, ang - Math.PI / 2, ang + Math.PI / 2);
+    p.closePath();
+  }
+  return p;
+}
+
+/** the body as filled shapes: the exact outline when known, else the capsules */
+export function bodyShapes(e: Emitter): Path2D[] {
+  if (e.silhouette?.length) return e.silhouette;
+  return e.body?.length ? [capsulesPath(e.body)] : [];
+}
+
+/**
+ * Paints shapes into `g`, fattened by `grow` px (a round stroke around
+ * each one), in the context's current fill style.
+ */
+export function paintShapes(g: CanvasRenderingContext2D, shapes: Path2D[], grow: number) {
+  for (const p of shapes) g.fill(p);
+  if (grow > 0.5) {
+    g.strokeStyle = g.fillStyle;
+    g.lineWidth = grow * 2;
+    g.lineJoin = "round";
+    for (const p of shapes) g.stroke(p);
+  }
+}
+
 /** capsule outline as a path (caller fills) */
 export function capsulePath(ctx: CanvasRenderingContext2D, a: Vec, b: Vec, r: number) {
   const ang = Math.atan2(b.y - a.y, b.x - a.x);
@@ -311,13 +359,82 @@ export type BoltStyle = {
 };
 
 export const BOLT_STYLES: Record<string, BoltStyle> = {
-  storm: { stroke: ["rgba(138,124,255,1)", "rgba(120,220,255,1)", "rgba(255,255,255,1)"], glow: "rgba(150,190,255,0.7)", flash: "rgb(170,190,255)", spark: "rgba(200,235,255,1)" },
-  gold: { stroke: ["rgba(255,150,40,1)", "rgba(255,214,90,1)", "rgba(255,252,235,1)"], glow: "rgba(255,190,80,0.7)", flash: "rgb(255,214,140)", spark: "rgba(255,236,170,1)" },
-  crimson: { stroke: ["rgba(200,0,40,1)", "rgba(255,60,60,1)", "rgba(255,236,236,1)"], glow: "rgba(255,60,70,0.7)", flash: "rgb(255,120,120)", spark: "rgba(255,190,180,1)" },
+  storm: { stroke: ["rgb(96,110,255)", "rgb(150,214,255)", "rgb(255,255,255)"], glow: "rgba(130,160,255,0.7)", flash: "rgb(170,190,255)", spark: "rgba(210,238,255,1)" },
+  gold: { stroke: ["rgb(255,140,30)", "rgb(255,214,110)", "rgb(255,253,240)"], glow: "rgba(255,180,70,0.7)", flash: "rgb(255,214,140)", spark: "rgba(255,238,180,1)" },
+  crimson: { stroke: ["rgb(255,24,64)", "rgb(255,96,96)", "rgb(255,240,240)"], glow: "rgba(255,60,80,0.7)", flash: "rgb(255,120,120)", spark: "rgba(255,200,190,1)" },
 };
 
+/**
+ * Lightning is drawn as light. Its bloom goes into a small canvas, wide
+ * and soft, and is scaled up over the stage; the channel itself is then
+ * drawn crisp on top: a colored body and a white-hot core one or two
+ * pixels wide. One painter per effect, begun and ended once a frame.
+ */
+export class BoltPainter {
+  private c: HTMLCanvasElement | null = null;
+  private g: CanvasRenderingContext2D | null = null;
+  private W = 0;
+  private H = 0;
+  private res = 0.25;
+  private any = false;
 
-/** one lightning channel drawn as plasma: bloom, body, white core */
+  begin(W: number, H: number) {
+    this.W = W;
+    this.H = H;
+    this.c = scratch(this.c, W * this.res, H * this.res);
+    const g = (this.g = this.c.getContext("2d")!);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = "source-over";
+    g.clearRect(0, 0, this.c.width, this.c.height);
+    g.setTransform(this.res, 0, 0, this.res, 0, 0);
+    g.globalCompositeOperation = "lighter";
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    this.any = false;
+  }
+
+  /** bloom along a channel */
+  glow(pts: Vec[], ox: number, oy: number, w: number, a: number, color: string) {
+    const g = this.g;
+    if (!g || pts.length < 2 || a < 0.01) return;
+    g.globalAlpha = a;
+    g.strokeStyle = color;
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(pts[0].x + ox, pts[0].y + oy);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x + ox, pts[i].y + oy);
+    g.stroke();
+    this.any = true;
+  }
+
+  /** a round pool of light, for a flash at an impact */
+  spot(x: number, y: number, r: number, a: number, color: string) {
+    const g = this.g;
+    if (!g || a < 0.01) return;
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, color);
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    g.globalAlpha = a;
+    g.fillStyle = grad;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+    this.any = true;
+  }
+
+  end(ctx: CanvasRenderingContext2D, alpha = 1) {
+    if (!this.c || !this.any) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(this.c, 0, 0, this.W, this.H);
+    ctx.restore();
+  }
+}
+
+/**
+ * One lightning channel: bloom into the painter (when given), then a
+ * colored body and a hot core drawn crisp. `w` is the core's width.
+ */
 export function strokeBolt(
   ctx: CanvasRenderingContext2D,
   pts: Vec[],
@@ -326,11 +443,17 @@ export function strokeBolt(
   w: number,
   a: number,
   st: BoltStyle,
+  glow?: BoltPainter,
 ) {
-  if (pts.length < 2) return;
+  if (pts.length < 2 || a < 0.01) return;
+  glow?.glow(pts, ox, oy, w * 11, a * 0.85, st.stroke[0]);
+  glow?.glow(pts, ox, oy, w * 4.5, a * 0.6, st.stroke[1]);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
   for (const [mul, col, al] of [
-    [9, st.stroke[0], 0.22],
-    [3.5, st.stroke[1], 0.6],
+    [2.6, st.stroke[1], 0.5],
     [1, st.stroke[2], 1],
   ] as [number, string, number][]) {
     ctx.globalAlpha = a * al;
@@ -341,6 +464,7 @@ export function strokeBolt(
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x + ox, pts[i].y + oy);
     ctx.stroke();
   }
+  ctx.restore();
 }
 
 /**
@@ -401,6 +525,28 @@ export function glintSprite(color: string, size = 64): HTMLCanvasElement {
 export function rgba(hex: string, a: number): string {
   const [r, g, b] = hexRgb(hex);
   return `rgba(${r},${g},${b},${a})`;
+}
+
+/**
+ * Bloom: a copy of `src` drawn tiny and scaled back up over the stage,
+ * added, so bright things glow into the air around them.
+ */
+let bloomC: HTMLCanvasElement | null = null;
+export function bloom(ctx: CanvasRenderingContext2D, src: CanvasImageSource, W: number, H: number, alpha: number, res = 0.1) {
+  if (alpha <= 0.01) return;
+  bloomC = scratch(bloomC, W * res, H * res);
+  const g = bloomC.getContext("2d")!;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = "copy";
+  g.globalAlpha = 1;
+  g.imageSmoothingEnabled = true;
+  g.drawImage(src, 0, 0, bloomC.width, bloomC.height);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = alpha;
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(bloomC, 0, 0, W, H);
+  ctx.restore();
 }
 
 /** a reusable offscreen canvas, resized on demand */

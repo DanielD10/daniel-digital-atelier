@@ -61,18 +61,25 @@ float mask(vec2 p) { return texture2D(u_mask, p / u_res).r; }
 `;
 
 /*
- * FIRE. The mask is heat. Two layers of noise flow along the flame
- * direction: a slow one bends whole tongues sideways, a fast one tears
- * the edges. The lookup is pushed back against the flow, so heat is
- * dragged out of the source into licking tips. Temperature maps
- * through a five-step ramp: blackbody by default (the Heat Shift
- * palette cools to magenta at the tips), or any palette an effect
- * passes — blue fire, gold, or near-black flame with a violet edge.
+ * FIRE. The mask's red channel is the heat source: the garment's own
+ * shape, plus any loose flame licks. For every pixel the shader walks
+ * back upstream against the flow and asks how far away the nearest
+ * source is. Close to it the flame is white-hot; out at the end of its
+ * reach it cools through orange and red to nothing.
+ *
+ * The reach varies across the flame with noise that is stretched along
+ * the flow and carried out along it, and that is what turns a band of
+ * heat into separate tongues that lick outward. A slow sideways wave
+ * bends the search path, so the tongues curl. The green channel marks
+ * the garment itself: with u_hollow set, the fabric stays visible and
+ * only its edge burns.
  */
 const FIRE = `${NOISE}
 uniform vec2 u_dir;
-uniform vec2 u_center;
-uniform float u_radial;
+uniform float u_len;
+uniform float u_hollow;
+uniform float u_detail;
+uniform float u_grow;
 // five-step temperature ramp, tip to core
 uniform vec3 u_c0;
 uniform vec3 u_c1;
@@ -81,50 +88,82 @@ uniform vec3 u_c3;
 uniform vec3 u_c4;
 
 vec3 ramp(float T) {
-  vec3 c = mix(u_c0 * 0.5, u_c0, smoothstep(0.1, 0.3, T));
-  c = mix(c, u_c1, smoothstep(0.28, 0.55, T));
-  c = mix(c, u_c2, smoothstep(0.5, 0.8, T));
-  c = mix(c, u_c3, smoothstep(0.78, 1.05, T));
-  c = mix(c, u_c4, smoothstep(1.05, 1.4, T));
+  vec3 c = u_c0 * smoothstep(0.0, 0.16, T);
+  c = mix(c, u_c1, smoothstep(0.1, 0.32, T));
+  c = mix(c, u_c2, smoothstep(0.28, 0.55, T));
+  c = mix(c, u_c3, smoothstep(0.55, 0.84, T));
+  c = mix(c, u_c4, smoothstep(0.86, 1.0, T));
   return c;
+}
+vec4 tap(vec2 p) { return texture2D(u_mask, p / u_res); }
+// the search path: straight back upstream, bending further out
+vec2 back(vec2 p, vec2 D, vec2 N, float L, float lick, float s) {
+  return p - D * (s * L) + N * (lick * s * s * L);
 }
 
 void main() {
   vec2 p = px();
-  vec2 D;
-  float n1;
-  float n2;
-  if (u_radial > 0.5) {
-    // flames lick outward from a centre (a corona). The noise is
-    // sampled on the direction vector, so it has no seam all the way
-    // around, and flows outward with radius.
-    vec2 d = p - u_center;
-    float rad = length(d);
-    D = d / max(rad, 0.001);
-    float s = rad / u_size;
-    n1 = fbm(D * 2.4 + vec2(0.71, 0.7) * (s * 0.9 - u_t * 1.8));
-    n2 = fbm(D * 6.0 + n1 * 1.4 + vec2(0.7, 0.71) * (s * 2.2 - u_t * 4.0));
-  } else {
-    D = normalize(u_dir);
-    vec2 P0 = vec2(-D.y, D.x);
-    vec2 q = vec2(dot(p, P0), dot(p, D)) / u_size;
-    n1 = fbm(vec2(q.x * 1.6, q.y * 0.9 - u_t * 2.2));
-    n2 = fbm(vec2(q.x * 3.6 + n1 * 1.4, q.y * 2.2 - u_t * 4.4));
+  vec2 D = normalize(u_dir);
+  vec2 N = vec2(-D.y, D.x);
+  float L = max(u_len, 4.0);
+  // flame space, in flame lengths: across the flow, and along it
+  vec2 q = vec2(dot(p, N), dot(p, D)) / L;
+  float t = u_t;
+  // a slow sideways wave that bends whole flames
+  float lick = (noise(vec2(q.x * 1.1 - t * 0.3, q.y * 0.55 - t * 1.2)) - 0.5) * 1.4;
+
+  // March upstream until the source is found, then home in on its edge:
+  // the distance comes out exact, so flame edges are smooth. The march
+  // starts a little way out, so edges facing into the wind don't burn.
+  float ign = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+  float s0 = 0.04;
+  float ds = (1.35 - s0) / 24.0;
+  float hit = -1.0;
+  float lo = 0.0;
+  for (int k = 0; k < 24; k++) {
+    float s = s0 + (float(k) + ign) * ds;
+    if (tap(back(p, D, N, L, lick, s)).r > 0.5) {
+      hit = s;
+      break;
+    }
+    lo = s;
   }
-  vec2 P = vec2(-D.y, D.x);
-  vec2 off = P * (n1 - 0.5) * u_size * 0.38;
-  // smear heat along the flame direction: each blob becomes a tongue
-  float h = 0.0;
-  float j = hash(p * 0.37 + fract(u_t * 7.0));
-  for (int k = 0; k < 8; k++) {
-    // jittered per pixel so the taps blend instead of banding
-    float fk = (float(k) + j) / 8.0;
-    vec2 sp = p + off - D * u_size * 0.42 * fk * (0.6 + n2);
-    h = max(h, mask(sp) * (1.0 - fk * 0.65));
+  if (hit < 0.0) discard;
+  float hi = hit;
+  for (int j = 0; j < 5; j++) {
+    float mid = 0.5 * (lo + hi);
+    if (tap(back(p, D, N, L, lick, mid)).r > 0.5) hi = mid;
+    else lo = mid;
   }
-  float T = h * (0.72 + 0.62 * n2) - (1.0 - n1) * 0.16;
-  T = clamp(T, 0.0, 1.5);
-  float a = smoothstep(0.12, 0.42, T);
+  hit = hi;
+
+  // Which tongue this pixel belongs to: its lane across the flow, taken
+  // back at the source so a tongue stays one tongue as it bends.
+  float lane = q.x - lick * hit * hit;
+  float u = lane * 2.6 * u_detail;
+  u += (noise(vec2(u * 0.33, t * 0.22)) - 0.5) * 1.5;
+  float x = fract(u) * 2.0 - 1.0;
+  // each tongue's height flickers on its own
+  float h = 0.35 + 0.95 * noise(vec2(floor(u) * 1.37, t * 1.7));
+  // rounded shoulders, a pointed tip: the shape of a flame
+  float reach = h * pow(1.0 - abs(x), 0.6);
+  // a finer row of small tongues between the big ones
+  float u2 = lane * 6.3 * u_detail + 3.1 + (noise(vec2(lane * 2.0, t * 0.5)) - 0.5);
+  float x2 = fract(u2) * 2.0 - 1.0;
+  float h2 = 0.2 + 0.4 * noise(vec2(floor(u2) * 2.11, t * 2.6));
+  reach = max(reach, h2 * pow(1.0 - abs(x2), 0.7));
+  // and a low continuous band along the edge they all rise from
+  float n2 = fbm(vec2(lane * 7.0 * u_detail, q.y * 2.6 - t * 3.8));
+  reach = max(reach, 0.1 + 0.08 * n2);
+  // tear the edges
+  reach *= (0.8 + 0.4 * n2) * u_grow;
+
+  float heat = clamp(1.0 - hit / max(reach, 0.001), 0.0, 1.0);
+  float T = clamp(heat * (0.76 + 0.28 * n2), 0.0, 1.0);
+  float a = smoothstep(0.02, 0.14, T) * smoothstep(0.0, 0.25, u_grow);
+  // the garment stays visible; only its edge burns
+  float inside = smoothstep(0.45, 0.9, tap(p).g);
+  a *= 1.0 - u_hollow * inside;
   gl_FragColor = vec4(ramp(T) * a, a) * u_alpha;
 }`;
 
@@ -159,14 +198,14 @@ void main() {
 
 /** Fire ramps, tip to core. */
 export const FIRE_PALETTES = {
-  heat: ["#d91f73", "#ff5c12", "#ffa329", "#ffe080", "#fffae6"],
-  lava: ["#bf1408", "#ff5c12", "#ffa329", "#ffe080", "#fffae6"],
-  cold: ["#1636d9", "#2f7bff", "#5cc8ff", "#c4f2ff", "#ffffff"],
-  spirit: ["#3159e6", "#4fb0ff", "#a2e6ff", "#e8fbff", "#ffffff"],
-  solar: ["#e05a00", "#ffa000", "#ffd240", "#fff0a6", "#fffdf2"],
-  crimson: ["#6e0014", "#c4001f", "#ff2a2a", "#ff8f70", "#ffe8dc"],
-  // drawn over the scene, not added to it: black core, violet edge
-  void: ["#a060ff", "#000000", "#000000", "#000000", "#000000"],
+  heat: ["#6e0d08", "#d8330b", "#ff7a14", "#ffc24a", "#fff3d6"],
+  lava: ["#5c0805", "#c41f08", "#ff5c12", "#ffa329", "#ffe9bf"],
+  cold: ["#0b1f8a", "#1f5cff", "#3fa8ff", "#a8e6ff", "#f4fdff"],
+  spirit: ["#16307e", "#3a78e8", "#7cc4ff", "#d2f0ff", "#ffffff"],
+  solar: ["#7a2a00", "#e06a00", "#ffae1f", "#ffe07a", "#fffbe8"],
+  crimson: ["#4a000c", "#b0001c", "#ff2436", "#ff8a7a", "#ffe6e0"],
+  // laid over the scene, not added to it: violet edge, black core
+  void: ["#3c1673", "#9a55ff", "#140726", "#050208", "#000000"],
 };
 export type FirePalette = keyof typeof FIRE_PALETTES;
 
@@ -188,8 +227,11 @@ export class GLField {
   private fire: Prog;
   private fog: Prog;
   private lost = false;
-  /** render scale relative to the stage canvas; set by begin() */
+  /** mask scale relative to the stage canvas; set by begin() */
   res = 0.5;
+  private W = 1;
+  private H = 1;
+  private soft: HTMLCanvasElement | null = null;
 
   /** The shared field, or null when WebGL isn't available. */
   static get(): GLField | null {
@@ -226,7 +268,7 @@ export class GLField {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
     this.fire = this.program(FIRE, [
-      "u_mask", "u_res", "u_t", "u_size", "u_alpha", "u_dir", "u_center", "u_radial", "u_c0", "u_c1", "u_c2", "u_c3", "u_c4",
+      "u_mask", "u_res", "u_t", "u_alpha", "u_dir", "u_len", "u_hollow", "u_detail", "u_grow", "u_c0", "u_c1", "u_c2", "u_c3", "u_c4",
     ]);
     this.fog = this.program(FOG, [
       "u_mask", "u_res", "u_t", "u_size", "u_alpha", "u_flow", "u_c1", "u_c2", "u_c3", "u_detail",
@@ -265,11 +307,13 @@ export class GLField {
   /**
    * Starts a pass: sizes the mask to the stage at a fraction of its
    * resolution, clears it, and returns it scaled so effects draw in
-   * stage pixels. Low resolution is a feature: fire and fog are soft,
-   * and it keeps phones fast.
+   * stage pixels. The mask can be coarse (heat and fog are soft); the
+   * shader output is rendered finer, so flame edges stay crisp.
    */
   begin(W: number, H: number): CanvasRenderingContext2D {
-    this.res = Math.max(0.3, Math.min(0.6, 760 / Math.max(W, H)));
+    this.W = W;
+    this.H = H;
+    this.res = Math.max(0.28, Math.min(0.5, 600 / Math.max(W, H)));
     const w = Math.max(2, Math.ceil(W * this.res));
     const h = Math.max(2, Math.ceil(H * this.res));
     if (this.mask.width !== w || this.mask.height !== h) {
@@ -286,10 +330,46 @@ export class GLField {
     return m;
   }
 
-  private run(prog: Prog, set: (u: Prog["u"]) => void): HTMLCanvasElement {
-    const gl = this.gl;
+  /**
+   * Adds shapes as a heat source: softened in the red channel (what the
+   * fire grows from) and sharp in the green one (what stays clear when
+   * the fire is hollow). Softening is a downscale and a smooth upscale,
+   * which every browser does fast.
+   */
+  heatShape(paths: Path2D[], alpha = 1, softness = 0.32) {
+    const m = this.m;
     const w = this.mask.width;
     const h = this.mask.height;
+    const sw = Math.max(2, Math.ceil(w * softness));
+    const sh = Math.max(2, Math.ceil(h * softness));
+    const c = this.soft ?? (this.soft = document.createElement("canvas"));
+    if (c.width !== sw || c.height !== sh) {
+      c.width = sw;
+      c.height = sh;
+    }
+    const g = c.getContext("2d")!;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, sw, sh);
+    g.setTransform(this.res * softness, 0, 0, this.res * softness, 0, 0);
+    g.fillStyle = "#f00";
+    for (const p of paths) g.fill(p);
+    m.save();
+    m.setTransform(1, 0, 0, 1, 0, 0);
+    m.globalAlpha = alpha;
+    m.imageSmoothingEnabled = true;
+    m.drawImage(c, 0, 0, w, h);
+    m.restore();
+    m.save();
+    m.globalAlpha = 1;
+    m.fillStyle = "#0f0";
+    for (const p of paths) m.fill(p);
+    m.restore();
+  }
+
+  private run(prog: Prog, scale: number, set: (u: Prog["u"], k: number) => void): HTMLCanvasElement {
+    const gl = this.gl;
+    const w = Math.max(2, Math.ceil(this.W * scale));
+    const h = Math.max(2, Math.ceil(this.H * scale));
     if (this.out.width !== w || this.out.height !== h) {
       this.out.width = w;
       this.out.height = h;
@@ -305,35 +385,42 @@ export class GLField {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.mask);
     gl.uniform1i(prog.u.u_mask, 0);
     gl.uniform2f(prog.u.u_res, w, h);
-    set(prog.u);
+    set(prog.u, scale);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return this.out;
   }
 
   /**
    * Renders the mask as fire. `dir` is the way the flames lick (screen
-   * space, need not be unit), `size` the emitter scale in stage px.
+   * space, need not be unit), `len` how far they reach in stage px.
+   * `hollow` keeps the source shape itself clear, so a burning garment
+   * still shows.
    */
   renderFire(o: {
     t: number;
     dir: Vec;
-    size: number;
+    len: number;
     alpha?: number;
     /** a named palette, or five colors tip to core */
     palette?: FirePalette | string[];
-    /** lick outward from this stage-space point instead of along `dir` */
-    center?: Vec;
+    hollow?: number;
+    /** how many tongues across a flame length (1 = default) */
+    detail?: number;
+    /** 0..1: flames grow out from the edge as this rises */
+    grow?: number;
   }) {
     const gl = this.gl;
     const pal = Array.isArray(o.palette) ? o.palette : FIRE_PALETTES[o.palette ?? "heat"];
-    return this.run(this.fire, (u) => {
+    const scale = Math.max(0.36, Math.min(0.8, 820 / Math.max(this.W, this.H)));
+    return this.run(this.fire, scale, (u, k) => {
       gl.uniform1f(u.u_t, o.t);
-      gl.uniform1f(u.u_size, Math.max(4, o.size * this.res));
+      gl.uniform1f(u.u_len, Math.max(4, o.len * k));
       gl.uniform1f(u.u_alpha, o.alpha ?? 1);
+      gl.uniform1f(u.u_hollow, o.hollow ?? 0);
+      gl.uniform1f(u.u_detail, o.detail ?? 1);
+      gl.uniform1f(u.u_grow, Math.max(0, Math.min(1.5, o.grow ?? 1)));
       gl.uniform2f(u.u_dir, o.dir.x, o.dir.y);
       [u.u_c0, u.u_c1, u.u_c2, u.u_c3, u.u_c4].forEach((loc, i) => gl.uniform3fv(loc, hexVec(pal[i])));
-      gl.uniform2f(u.u_center, (o.center?.x ?? 0) * this.res, (o.center?.y ?? 0) * this.res);
-      gl.uniform1f(u.u_radial, o.center ? 1 : 0);
     });
   }
 
@@ -347,9 +434,9 @@ export class GLField {
     detail?: number;
   }) {
     const gl = this.gl;
-    return this.run(this.fog, (u) => {
+    return this.run(this.fog, this.res, (u, k) => {
       gl.uniform1f(u.u_t, o.t);
-      gl.uniform1f(u.u_size, Math.max(4, o.size * this.res));
+      gl.uniform1f(u.u_size, Math.max(4, o.size * k));
       gl.uniform1f(u.u_alpha, o.alpha ?? 1);
       gl.uniform2f(u.u_flow, o.flow.x, o.flow.y);
       gl.uniform3fv(u.u_c1, hexVec(o.colors[0]));

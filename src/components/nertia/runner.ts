@@ -10,11 +10,17 @@
 
 import type { Finish, Unit } from "@/lib/nertia";
 import type { Emitter, Vec } from "./effects";
+import { scratch } from "./fxkit";
 
 type Pt = Vec;
 
 const add = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y });
 const mul = (a: Pt, k: number): Pt => ({ x: a.x * k, y: a.y * k });
+const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
+const norm = (a: Pt): Pt => {
+  const m = Math.hypot(a.x, a.y) || 1;
+  return { x: a.x / m, y: a.y / m };
+};
 /** angle measured from straight down, positive = forward (+x) */
 const dir = (a: number): Pt => ({ x: Math.sin(a), y: Math.cos(a) });
 
@@ -109,76 +115,116 @@ export class DemoScene {
     const sh = T(r.shoulder);
     const head = T(r.head);
 
-    // ground shadow
+    // contact shadow, tight under the planted foot and wide under the body
     ctx.save();
-    const sg = ctx.createRadialGradient(hipX, groundY, 0, hipX, groundY, Hb * 0.32);
-    sg.addColorStop(0, "rgba(0,0,0,0.55)");
-    sg.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = sg;
-    ctx.scale(1, 0.12);
-    ctx.fillRect(hipX - Hb * 0.4, groundY / 0.12 - Hb * 0.4, Hb * 0.8, Hb * 0.8);
+    ctx.scale(1, 0.1);
+    for (const [rad, al] of [
+      [Hb * 0.34, 0.5],
+      [Hb * 0.16, 0.45],
+    ] as [number, number][]) {
+      const sg = ctx.createRadialGradient(hipX, groundY / 0.1, 0, hipX, groundY / 0.1, rad);
+      sg.addColorStop(0, `rgba(0,0,0,${al})`);
+      sg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = sg;
+      ctx.fillRect(hipX - rad, groundY / 0.1 - rad, rad * 2, rad * 2);
+    }
     ctx.restore();
 
+    // One dark athlete, lit from behind. Every part is a smooth tapered
+    // shape filled in one tone, so the body reads as a single figure, and
+    // a thin rim of light traces its back and top edges.
     const back = opts.depth < 1;
-    const skin = back ? "#141419" : "#18181e";
-    const skinFar = back ? "#0d0d11" : "#0f0f13";
-    const base = back ? "#1a1a20" : "#1f1f26"; // the neutral half of the kit
-    const rim = finish.accent;
     const lean = r.lean;
-    const glow = hexA(rim, active ? 0.6 : 0.28);
-
+    const fwd: Pt = { x: Math.cos(lean), y: Math.sin(lean) };
+    const upV: Pt = { x: Math.sin(lean), y: -Math.cos(lean) };
     const region = unit.region;
+
     const torso = torsoPath(hip, sh, lean, Hb);
     const fill = this.garmentFill(ctx, hip, sh, Hb, finish);
-    const topFill = region === "top" ? fill : base;
-    const shortFill = region === "bottom" ? fill : base;
     const shortLen = region === "bottom" ? (unit.inseam ?? 0.36) : 0.4;
-    const shoe =
-      region === "feet" ? this.shoeFill(ctx, hipX, groundY, Hb, finish) : "#2a2a32";
+
+    const top = head.y - Hb * 0.08;
+    const bodyTone = (dim: number) => {
+      const g = ctx.createLinearGradient(0, top, 0, groundY);
+      g.addColorStop(0, tone("#1d1d24", dim));
+      g.addColorStop(0.55, tone("#17171d", dim));
+      g.addColorStop(1, tone("#111115", dim));
+      return g;
+    };
+    const nearTone = bodyTone(back ? 0.8 : 1);
+    const farTone = bodyTone(back ? 0.5 : 0.62);
+    // the half of the kit this unit isn't: plain black technical fabric
+    const kit = back ? "#18181e" : "#1e1e25";
+
+    const farArmP = armPath(farArm, Hb);
+    const farLegP = legPath(far, Hb);
+    const nearArmP = armPath(nearArm, Hb);
+    const nearLegP = legPath(near, Hb);
+    const neckP = new Path2D();
+    taper(neckP, add(sh, mul(fwd, Hb * 0.012)), add(head, add(mul(upV, -Hb * 0.036), mul(fwd, -Hb * 0.014))), Hb * 0.026, Hb * 0.021);
+    const headP = headPath(head, lean, Hb);
+    const heroShoe = region === "feet";
+    const farShoe = shoePaths(far, Hb, heroShoe ? 1.14 : 1);
+    const nearShoe = shoePaths(near, Hb, heroShoe ? 1.14 : 1);
+    const farShort = shortPath(hip, far, shortLen, Hb, lean);
+    const nearShort = shortPath(hip, near, shortLen, Hb, lean);
+    const farSleeve = unit.sleeves ? sleevePath(farArm, Hb) : null;
+    const nearSleeve = unit.sleeves ? sleevePath(nearArm, Hb) : null;
 
     ctx.save();
-    ctx.shadowColor = glow;
-    ctx.shadowBlur = Hb * 0.035;
-
     // far side first, a shade darker
-    drawArm(ctx, farArm, Hb, skinFar);
-    drawLeg(ctx, far, Hb, skinFar, shoe, region === "feet");
-    ctx.shadowBlur = 0;
-    shortPanel(ctx, hip, far, shortLen, Hb, lean, shortFill);
-    if (unit.sleeves) drawSleeve(ctx, farArm, Hb, fill, 0.6);
-
-    // torso, neck, head
-    ctx.shadowBlur = Hb * 0.035;
-    ctx.fillStyle = skin;
-    ctx.fill(torso.path);
-    const neckTop = { x: head.x - Hb * 0.012, y: head.y + Hb * 0.045 };
-    capsule(ctx, sh, neckTop, Hb * 0.026, Hb * 0.022, skin);
-    ctx.fillStyle = skin;
-    ctx.beginPath();
-    ctx.ellipse(head.x, head.y, Hb * 0.056, Hb * 0.064, lean, 0, Math.PI * 2);
-    ctx.fill();
-    if (region === "head") {
-      ctx.shadowBlur = 0;
-      this.drawHeadgear(ctx, head, lean, Hb, finish, unit.headgear ?? "cap");
-      ctx.shadowBlur = Hb * 0.035;
+    ctx.fillStyle = farTone;
+    ctx.fill(farArmP);
+    ctx.fill(farLegP);
+    this.drawShoe(ctx, farShoe, Hb, finish, heroShoe, 0.72);
+    ctx.fillStyle = region === "bottom" ? fill : kit;
+    ctx.fill(farShort);
+    if (region === "bottom") this.shade(ctx, farShort, 0.35);
+    if (farSleeve) {
+      ctx.fillStyle = region === "top" ? fill : kit;
+      ctx.fill(farSleeve);
+      this.shade(ctx, farSleeve, 0.35);
     }
 
-    // near leg, then the short over it, then the top over the waist
-    drawLeg(ctx, near, Hb, skin, shoe, region === "feet");
-    ctx.shadowBlur = 0;
-    shortPanel(ctx, hip, near, shortLen, Hb, lean, shortFill);
-    if (region === "bottom") this.garmentSheenStroke(ctx, near, Hb, finish);
+    // torso, neck, head
+    ctx.fillStyle = nearTone;
+    ctx.fill(torso.path);
+    ctx.fill(neckP);
+    ctx.fill(headP);
+    if (region === "head") this.drawHeadgear(ctx, head, lean, Hb, finish, unit.headgear ?? "cap");
 
-    ctx.fillStyle = topFill;
+    // near leg, then the short over it, then the top over the waist
+    ctx.fillStyle = nearTone;
+    ctx.fill(nearLegP);
+    this.drawShoe(ctx, nearShoe, Hb, finish, heroShoe, 1);
+    ctx.fillStyle = region === "bottom" ? fill : kit;
+    ctx.fill(nearShort);
+    if (region === "bottom") this.garmentSheenStroke(ctx, near, Hb, finish);
+    ctx.fillStyle = region === "top" ? fill : kit;
     ctx.fill(torso.garment);
     if (region === "top") this.garmentSheen(ctx, torso.garment, hip, sh, Hb, finish);
+    else this.fabricFold(ctx, torso.garment, hip, sh, Hb);
 
     // near arm in front of everything
-    ctx.shadowBlur = Hb * 0.035;
-    drawArm(ctx, nearArm, Hb, skin);
-    ctx.shadowBlur = 0;
-    if (unit.sleeves) drawSleeve(ctx, nearArm, Hb, fill, 1);
+    ctx.fillStyle = nearTone;
+    ctx.fill(nearArmP);
+    if (nearSleeve) {
+      ctx.fillStyle = region === "top" ? fill : kit;
+      ctx.fill(nearSleeve);
+    }
     ctx.restore();
+
+    // the rim: the outer silhouette's back and top edges, plus a fainter
+    // line down the near arm and leg so they separate from the body
+    const outline = [farArmP, farLegP, farShoe.all, farShort, torso.path, torso.garment, neckP, headP, nearLegP, nearShoe.all, nearShort, nearArmP];
+    if (farSleeve) outline.push(farSleeve);
+    if (nearSleeve) outline.push(nearSleeve);
+    const box = { x: hipX - Hb * 0.62, y: head.y - Hb * 0.16, w: Hb * 1.24, h: groundY - head.y + Hb * 0.22 };
+    const rimCol = active ? mixHex(finish.accent, "#c6cedd", 0.6) : "#9aa4b8";
+    const k = Hb * 0.0075;
+    this.rim(ctx, outline, box, { x: k * 2.4, y: k * 1.7 }, rimCol, back ? 0.08 : 0.13);
+    this.rim(ctx, outline, box, { x: k, y: k * 0.7 }, rimCol, back ? 0.32 : 0.52);
+    this.rim(ctx, [nearArmP, nearLegP], box, { x: k * 0.9, y: k * 0.6 }, rimCol, back ? 0.1 : 0.18);
 
     // where each shoe sits, and whether one just touched down
     const footAt = (l: Limb): Pt => (l.foot ? lerp(l.c, l.foot, 0.45) : l.c);
@@ -198,8 +244,7 @@ export class DemoScene {
     else emitPath = [];
 
     // the head as a circle, for headwear effects
-    const up: Pt = { x: Math.sin(lean), y: -Math.cos(lean) };
-    const fwd: Pt = { x: Math.cos(lean), y: Math.sin(lean) };
+    const up = upV;
     const headR = Hb * 0.064;
     if (region === "head") {
       for (let i = 0; i <= 6; i++) {
@@ -220,15 +265,25 @@ export class DemoScene {
       if (l.foot) out.push([l.c, l.foot, Hb * r2]);
       return out;
     };
+    const neckTop = add(head, add(mul(upV, -Hb * 0.036), mul(fwd, -Hb * 0.014)));
     const body: [Pt, Pt, number][] = [
-      ...limb(far, 0.05, 0.034, 0.02),
-      ...limb(farArm, 0.026, 0.019, 0),
+      ...limb(far, 0.048, 0.034, 0.022),
+      ...limb(farArm, 0.026, 0.018, 0),
       [hip, sh, Hb * 0.064],
-      [sh, neckTop, Hb * 0.024],
-      [head, head, Hb * 0.06],
-      ...limb(near, 0.05, 0.034, 0.02),
-      ...limb(nearArm, 0.026, 0.019, 0),
+      [sh, neckTop, Hb * 0.023],
+      [head, head, Hb * 0.058],
+      ...limb(near, 0.048, 0.034, 0.022),
+      ...limb(nearArm, 0.026, 0.018, 0),
     ];
+    // the worn piece's exact shape, for effects that burn off the fabric
+    const garment =
+      region === "top"
+        ? [torso.garment, ...(nearSleeve ? [nearSleeve] : []), ...(farSleeve ? [farSleeve] : [])]
+        : region === "bottom"
+          ? [nearShort, farShort]
+          : region === "feet"
+            ? [nearShoe.all, farShoe.all]
+            : [headP];
 
     // body moves only vertically on screen — the stride's bounce
     return {
@@ -248,10 +303,101 @@ export class DemoScene {
               ? footAt(near)
               : add(head, add(mul(fwd, headR * 0.7), mul(up, headR * 0.45))),
       body,
+      silhouette: outline,
+      garment,
       knees: [far.b, near.b],
       region,
       torso: { neck: sh, pelvis: hip, lSh: sh, rSh: sh, up, fwd, side: true },
     };
+  }
+
+  /**
+   * Rim light: the silhouette minus itself shifted away from the light
+   * leaves a thin crescent on the edges that face it. Added, not painted,
+   * so it reads as light catching the edge.
+   */
+  private rimCanvas: HTMLCanvasElement | null = null;
+  private rim(
+    ctx: CanvasRenderingContext2D,
+    parts: Path2D[],
+    box: { x: number; y: number; w: number; h: number },
+    off: Pt,
+    color: string,
+    alpha: number,
+  ) {
+    const c = (this.rimCanvas = scratch(this.rimCanvas, box.w, box.h));
+    const g = c.getContext("2d")!;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = "source-over";
+    g.clearRect(0, 0, c.width, c.height);
+    g.setTransform(1, 0, 0, 1, -box.x, -box.y);
+    g.fillStyle = color;
+    for (const p of parts) g.fill(p);
+    g.globalCompositeOperation = "destination-out";
+    g.setTransform(1, 0, 0, 1, -box.x + off.x, -box.y + off.y);
+    g.fillStyle = "#000";
+    for (const p of parts) g.fill(p);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(c, box.x, box.y);
+    ctx.restore();
+  }
+
+  /** a soft shadow over the lower half of a piece, so it has volume */
+  private shade(ctx: CanvasRenderingContext2D, clip: Path2D, a: number) {
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.fillStyle = "#000";
+    ctx.fill(clip);
+    ctx.restore();
+  }
+
+  /** a faint highlight down the back of plain fabric, so the kit isn't flat */
+  private fabricFold(ctx: CanvasRenderingContext2D, clip: Path2D, hip: Pt, sh: Pt, Hb: number) {
+    ctx.save();
+    ctx.clip(clip);
+    const g = ctx.createLinearGradient(hip.x - Hb * 0.09, 0, hip.x + Hb * 0.06, 0);
+    g.addColorStop(0, "rgba(255,255,255,0.07)");
+    g.addColorStop(0.4, "rgba(255,255,255,0)");
+    g.addColorStop(1, "rgba(0,0,0,0.18)");
+    ctx.fillStyle = g;
+    ctx.fillRect(hip.x - Hb * 0.2, sh.y - Hb * 0.1, Hb * 0.4, hip.y - sh.y + Hb * 0.2);
+    ctx.restore();
+  }
+
+  /** A running shoe: upper, midsole and outsole, with the finish on the hero pair. */
+  private drawShoe(
+    ctx: CanvasRenderingContext2D,
+    s: ShoeParts,
+    Hb: number,
+    finish: Finish,
+    hero: boolean,
+    light: number,
+  ) {
+    ctx.save();
+    ctx.fillStyle = hero ? this.shoeFill(ctx, s.heel.x, s.heel.y, Hb, finish) : tone("#2a2a31", light);
+    ctx.fill(s.upper);
+    ctx.fillStyle = hero ? tone("#efe9de", light) : tone("#3a3a42", light);
+    ctx.fill(s.sole);
+    ctx.fillStyle = hero ? tone("#2b2a2f", light) : tone("#121216", light);
+    ctx.fill(s.outsole);
+    // one reflective line along the midsole
+    ctx.strokeStyle = hero ? "rgba(255,255,255,0.85)" : "rgba(255,92,26,0.75)";
+    ctx.lineWidth = Math.max(1, Hb * 0.004);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(s.stripe[0].x, s.stripe[0].y);
+    ctx.lineTo(s.stripe[1].x, s.stripe[1].y);
+    ctx.stroke();
+    if (hero) {
+      // the chip lives in the heel tab: a small lit tag says so
+      ctx.fillStyle = "rgba(255,248,235,0.95)";
+      ctx.beginPath();
+      ctx.arc(s.tab.x, s.tab.y, Math.max(1.2, Hb * 0.0055), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   /** A cap, visor, beanie or headband, in the unit's finish. */
@@ -583,125 +729,160 @@ function lerp(a: Pt, b: Pt, t: number): Pt {
 }
 
 /**
- * A tapered capsule: two circles joined by their outer tangents. Every
- * limb is built from these, which is what makes the runner read as a
- * body rather than a stick figure.
+ * A tapered capsule added to a path: two circles joined by their outer
+ * tangents. Every limb is a chain of these, so the joints are smooth and
+ * the body reads as one figure rather than a stack of parts.
  */
-function capsule(
-  ctx: CanvasRenderingContext2D,
-  a: Pt,
-  b: Pt,
-  ra: number,
-  rb: number,
-  fill: string | CanvasGradient,
-) {
+function taper(p: Path2D, a: Pt, b: Pt, ra: number, rb: number) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
-  const L = Math.hypot(dx, dy) || 1;
+  const L = Math.hypot(dx, dy) || 1e-3;
   const ang = Math.atan2(dy, dx);
   const d = Math.asin(Math.max(-1, Math.min(1, (ra - rb) / L)));
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.arc(a.x, a.y, ra, ang + Math.PI / 2 + d, ang + (3 * Math.PI) / 2 - d);
-  ctx.arc(b.x, b.y, rb, ang - Math.PI / 2 - d, ang + Math.PI / 2 + d);
-  ctx.closePath();
-  ctx.fill();
+  const a0 = ang + Math.PI / 2 + d;
+  p.moveTo(a.x + Math.cos(a0) * ra, a.y + Math.sin(a0) * ra);
+  p.arc(a.x, a.y, ra, a0, ang + (3 * Math.PI) / 2 - d);
+  p.arc(b.x, b.y, rb, ang - Math.PI / 2 - d, ang + Math.PI / 2 + d);
+  p.closePath();
 }
 
-function drawLeg(
-  ctx: CanvasRenderingContext2D,
-  l: Limb,
-  Hb: number,
-  color: string,
-  shoe: string | CanvasGradient,
-  hero: boolean,
-) {
-  // thigh, then a calf that swells before it narrows to the ankle
-  capsule(ctx, l.a, l.b, Hb * 0.058, Hb * 0.036, color);
-  const calf = lerp(l.b, l.c, 0.32);
-  capsule(ctx, l.b, calf, Hb * 0.036, Hb * 0.039, color);
-  capsule(ctx, calf, l.c, Hb * 0.039, Hb * 0.019, color);
-  if (!l.foot) return;
+function ellipseTo(p: Path2D, at: Pt, rx: number, ry: number, rot: number) {
+  p.moveTo(at.x + Math.cos(rot) * rx, at.y + Math.sin(rot) * rx);
+  p.ellipse(at.x, at.y, rx, ry, rot, 0, Math.PI * 2);
+  p.closePath();
+}
 
-  const heel = add(l.c, mul({ x: l.c.x - l.foot.x, y: l.c.y - l.foot.y }, 0.22));
-  const shadow = ctx.shadowBlur;
-  // the hero shoe is a size up and carries the finish
-  const k = hero ? 1.22 : 1;
-  capsule(ctx, heel, l.foot, Hb * 0.026 * k, Hb * 0.017 * k, shoe);
-  ctx.shadowBlur = 0;
+/** shoulder to fist: a deltoid that narrows to the elbow, a forearm, a loose fist */
+function armPath(l: Limb, Hb: number): Path2D {
+  const p = new Path2D();
+  taper(p, l.a, l.b, Hb * 0.03, Hb * 0.02);
+  taper(p, l.b, l.c, Hb * 0.02, Hb * 0.0145);
+  const ax = norm(sub(l.c, l.b));
+  ellipseTo(p, add(l.c, mul(ax, Hb * 0.015)), Hb * 0.021, Hb * 0.016, Math.atan2(ax.y, ax.x));
+  return p;
+}
 
-  // sole line: heat-orange hardware, white on the hero shoe
-  const n = { x: -(l.foot.y - heel.y), y: l.foot.x - heel.x };
-  const m = Math.hypot(n.x, n.y) || 1;
-  const o = mul({ x: n.x / m, y: n.y / m }, -Hb * 0.018 * k);
-  ctx.strokeStyle = hero ? "rgba(255,248,235,0.95)" : "rgba(255,92,26,0.85)";
-  ctx.lineWidth = Math.max(1, Hb * (hero ? 0.009 : 0.006));
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(heel.x + o.x, heel.y + o.y);
-  ctx.lineTo(l.foot.x + o.x * 0.7, l.foot.y + o.y * 0.7);
-  ctx.stroke();
-
-  if (hero) {
-    // the chip lives in the heel tab — a small lit tag says so
-    const tab = add(heel, mul({ x: n.x / m, y: n.y / m }, Hb * 0.02));
-    ctx.fillStyle = "rgba(255,248,235,0.9)";
-    ctx.beginPath();
-    ctx.arc(tab.x, tab.y, Math.max(1.2, Hb * 0.006), 0, Math.PI * 2);
-    ctx.fill();
+/** hip to ankle: a thigh, and a calf that swells behind the shin before it narrows */
+function legPath(l: Limb, Hb: number): Path2D {
+  const p = new Path2D();
+  taper(p, l.a, l.b, Hb * 0.057, Hb * 0.036);
+  const shin = sub(l.c, l.b);
+  let back = norm({ x: shin.y, y: -shin.x });
+  if (l.foot) {
+    const toe = sub(l.foot, l.c);
+    if (back.x * toe.x + back.y * toe.y > 0) back = mul(back, -1);
   }
-  ctx.shadowBlur = shadow;
+  const calf = add(lerp(l.b, l.c, 0.3), mul(back, Hb * 0.006));
+  taper(p, l.b, calf, Hb * 0.036, Hb * 0.041);
+  taper(p, calf, l.c, Hb * 0.041, Hb * 0.02);
+  return p;
+}
+
+/** the cranium, and the face and jaw forward and below it */
+function headPath(c: Pt, lean: number, Hb: number): Path2D {
+  const p = new Path2D();
+  const f: Pt = { x: Math.cos(lean), y: Math.sin(lean) };
+  const u: Pt = { x: Math.sin(lean), y: -Math.cos(lean) };
+  ellipseTo(p, add(c, add(mul(f, -Hb * 0.006), mul(u, Hb * 0.008))), Hb * 0.054, Hb * 0.057, lean);
+  ellipseTo(p, add(c, add(mul(f, Hb * 0.02), mul(u, -Hb * 0.024))), Hb * 0.033, Hb * 0.03, lean + 0.35);
+  return p;
+}
+
+type ShoeParts = { upper: Path2D; sole: Path2D; outsole: Path2D; all: Path2D; heel: Pt; tab: Pt; stripe: [Pt, Pt] };
+
+/**
+ * A running shoe around the ankle: outsole, a midsole that is thicker at
+ * the heel and springs up at the toe, and an upper with a heel counter,
+ * collar and tongue. Drawn in the foot's own frame, so it rolls through
+ * the stride.
+ */
+function shoePaths(l: Limb, Hb: number, k: number): ShoeParts {
+  const ankle = l.c;
+  const toeDir = l.foot ? norm(sub(l.foot, ankle)) : { x: 1, y: 0 };
+  let n: Pt = { x: -toeDir.y, y: toeDir.x };
+  const toKnee = sub(l.b, l.c);
+  if (n.x * toKnee.x + n.y * toKnee.y < 0) n = mul(n, -1);
+  const Lx = Hb * 0.1 * k;
+  const Ly = Hb * 0.1;
+  const at = (x: number, y: number): Pt => add(ankle, add(mul(toeDir, x * Lx), mul(n, y * Ly)));
+  const path = (pts: (Pt | [Pt, Pt])[], into: Path2D[]) => {
+    for (const p of into) {
+      const first = pts[0] as Pt;
+      p.moveTo(first.x, first.y);
+      for (let i = 1; i < pts.length; i++) {
+        const q = pts[i];
+        if (Array.isArray(q)) p.quadraticCurveTo(q[0].x, q[0].y, q[1].x, q[1].y);
+        else p.lineTo(q.x, q.y);
+      }
+      p.closePath();
+    }
+  };
+  const outsole = new Path2D();
+  const sole = new Path2D();
+  const upper = new Path2D();
+  const all = new Path2D();
+  path(
+    [at(-0.28, -0.3), at(0.8, -0.3), [at(0.97, -0.3), at(1.0, -0.2)], at(0.97, -0.17), [at(0.92, -0.26), at(0.78, -0.26)], at(-0.3, -0.26), [at(-0.34, -0.29), at(-0.28, -0.3)]],
+    [outsole, all],
+  );
+  path(
+    [at(-0.32, -0.26), at(0.78, -0.26), [at(0.92, -0.26), at(0.97, -0.17)], at(0.95, -0.13), [at(0.6, -0.15), at(0.2, -0.14)], at(-0.3, -0.1), [at(-0.36, -0.16), at(-0.32, -0.26)]],
+    [sole, all],
+  );
+  path(
+    [at(-0.3, -0.11), [at(-0.37, 0.06), at(-0.26, 0.16)], [at(-0.1, 0.12), at(0.06, 0.17)], [at(0.32, 0.1), at(0.62, -0.02)], [at(0.92, -0.08), at(0.96, -0.13)], at(0.2, -0.14), at(-0.3, -0.11)],
+    [upper, all],
+  );
+  return { upper, sole, outsole, all, heel: at(-0.3, 0), tab: at(-0.28, 0.1), stripe: [at(-0.24, -0.18), at(0.72, -0.2)] };
 }
 
 /**
  * One leg of the short: a tapered panel from the waistband to the hem,
- * following the thigh. Two of these read as shorts; the old rounded
- * capsules read as padding.
+ * following the thigh. Two of these read as shorts.
  */
-function shortPanel(
-  ctx: CanvasRenderingContext2D,
-  hip: Pt,
-  leg: Limb,
-  len: number,
-  Hb: number,
-  lean: number,
-  fill: string | CanvasGradient,
-) {
-  const f: Pt = { x: Math.cos(lean), y: Math.sin(lean) }; // toward the chest
+function shortPath(hip: Pt, leg: Limb, len: number, Hb: number, lean: number): Path2D {
+  const f: Pt = { x: Math.cos(lean), y: Math.sin(lean) };
   const up: Pt = { x: Math.sin(lean), y: -Math.cos(lean) };
   const waist = add(hip, mul(up, Hb * 0.03));
   const wBack = add(waist, mul(f, -Hb * 0.074));
   const wFront = add(waist, mul(f, Hb * 0.062));
   const hem = lerp(leg.a, leg.b, len);
-  const dx = leg.b.x - leg.a.x;
-  const dy = leg.b.y - leg.a.y;
-  const m = Math.hypot(dx, dy) || 1;
-  let n: Pt = { x: -dy / m, y: dx / m };
+  const m = Math.hypot(leg.b.x - leg.a.x, leg.b.y - leg.a.y) || 1;
+  let n: Pt = { x: -(leg.b.y - leg.a.y) / m, y: (leg.b.x - leg.a.x) / m };
   if (n.x * f.x + n.y * f.y < 0) n = mul(n, -1);
-  const hFront = add(hem, mul(n, Hb * 0.05));
-  const hBack = add(hem, mul(n, -Hb * 0.05));
-
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.moveTo(wBack.x, wBack.y);
-  ctx.lineTo(wFront.x, wFront.y);
-  // a slight bow down the front of the thigh
+  const hFront = add(hem, mul(n, Hb * 0.052));
+  const hBack = add(hem, mul(n, -Hb * 0.052));
+  const p = new Path2D();
+  p.moveTo(wBack.x, wBack.y);
+  p.lineTo(wFront.x, wFront.y);
   const mf = lerp(wFront, hFront, 0.5);
-  ctx.quadraticCurveTo(mf.x + n.x * Hb * 0.008, mf.y + n.y * Hb * 0.008, hFront.x, hFront.y);
-  ctx.lineTo(hBack.x, hBack.y);
+  p.quadraticCurveTo(mf.x + n.x * Hb * 0.008, mf.y + n.y * Hb * 0.008, hFront.x, hFront.y);
+  p.lineTo(hBack.x, hBack.y);
   const mb = lerp(hBack, wBack, 0.5);
-  ctx.quadraticCurveTo(mb.x - n.x * Hb * 0.012, mb.y - n.y * Hb * 0.012, wBack.x, wBack.y);
-  ctx.closePath();
-  ctx.fill();
+  p.quadraticCurveTo(mb.x - n.x * Hb * 0.012, mb.y - n.y * Hb * 0.012, wBack.x, wBack.y);
+  p.closePath();
+  return p;
 }
 
-function drawArm(ctx: CanvasRenderingContext2D, l: Limb, Hb: number, color: string) {
-  capsule(ctx, l.a, l.b, Hb * 0.03, Hb * 0.022, color);
-  capsule(ctx, l.b, l.c, Hb * 0.022, Hb * 0.016, color);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(l.c.x, l.c.y, Hb * 0.021, 0, Math.PI * 2);
-  ctx.fill();
+/** a short sleeve over the top of the arm */
+function sleevePath(arm: Limb, Hb: number): Path2D {
+  const p = new Path2D();
+  taper(p, arm.a, lerp(arm.a, arm.b, 0.45), Hb * 0.037, Hb * 0.029);
+  return p;
+}
+
+/** darker (k < 1) or lighter (k > 1) */
+function tone(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [16, 8, 0].map((s) => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * k))));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
+function mixHex(a: string, b: string, t: number): string {
+  const p = parseInt(a.slice(1), 16);
+  const q = parseInt(b.slice(1), 16);
+  const c = [16, 8, 0].map((s) => Math.round(((p >> s) & 255) * (1 - t) + ((q >> s) & 255) * t));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
 
 function torsoPath(hip: Pt, sh: Pt, lean: number, Hb: number) {
@@ -765,19 +946,6 @@ function shortsHem(hip: Pt, near: Limb, far: Limb, Hb: number, lean: number, len
     { x: nh.x - Hb * 0.05, y: nh.y },
     { x: nh.x + Hb * 0.05, y: nh.y },
   ];
-}
-
-function drawSleeve(
-  ctx: CanvasRenderingContext2D,
-  arm: Limb,
-  Hb: number,
-  fill: string | CanvasGradient,
-  alpha: number,
-) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  capsule(ctx, arm.a, lerp(arm.a, arm.b, 0.42), Hb * 0.04, Hb * 0.032, fill);
-  ctx.restore();
 }
 
 /** fractional part, always in [0, 1) — gradient stops reject negatives */

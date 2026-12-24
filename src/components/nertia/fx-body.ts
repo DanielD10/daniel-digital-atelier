@@ -5,10 +5,13 @@
  * Slipstream and Glitch.
  */
 
-import { FIRE_PALETTES, GLField, type FirePalette } from "./glfield";
+import { GLField, type FirePalette } from "./glfield";
 import {
   System,
+  bloom,
+  bodyShapes,
   capsulePath,
+  paintShapes,
   centroid,
   glintSprite,
   hexRgb,
@@ -67,18 +70,23 @@ function bounds(pts: Vec[], pad: number) {
 }
 
 /* ═══════════════════════ BODY GLOWS AND AURAS ══════════════════════
-   The whole body, drawn as capsules into a small offscreen canvas,
-   tinted, and laid back over the scene at several sizes: blurring by
-   scaling down and back up costs almost nothing and reads as soft
-   light. Four kinds:
-     glow   — a breathing halo in one color
-     prism  — the same halo, cycling through the spectrum
-     pulse  — rings of the silhouette expanding out on a heartbeat
-     flare  — flame licking up off the whole outline, through the fire
+   Light around the body, never over it: the runner stays a dark figure
+   and the glow lives in the air around the outline, the way a backlit
+   athlete looks. Two layers, both drawn offscreen and added to the
+   scene:
+     halo — the outline, fattened and blurred (a downscale and a smooth
+            upscale), with the body itself cut back out;
+     rim  — a thin hot line hugging the outline.
+   Four kinds:
+     glow   — the halo and rim breathing in one color
+     prism  — the same, with the spectrum sliding through it
+     pulse  — rings of the outline expanding on a heartbeat
+     flare  — flame rising off the whole outline through the fire
               shader, in spirit blue, solar gold, crimson or black
-   Level I is a tight glow. Level II adds the wide bloom (and flames
-   at full height for auras). The full effect lights the body from
-   inside and throws motes off it. */
+   Level I is a tight rim. Level II widens the halo and brings the
+   flames to height. The full effect throws motes off the body.
+   As the bonus under an Ultra or Secret pull (`accent`), only the rim
+   and a faint halo play, so the card's own effect leads. */
 
 type AuraStyle = { kind: "glow" | "pulse" | "flare" | "prism"; color: string; fire?: FirePalette; dark?: boolean };
 
@@ -88,7 +96,7 @@ const AURAS: Record<string, AuraStyle> = {
   "glow-volt": { kind: "glow", color: "#b8ff3c" },
   "glow-amber": { kind: "glow", color: "#ffab3d" },
   "glow-violet": { kind: "glow", color: "#9a62ff" },
-  pulse: { kind: "pulse", color: "#ff5a7a" },
+  pulse: { kind: "pulse", color: "#ff4d6d" },
   "flare-spirit": { kind: "flare", color: "#6fb8ff", fire: "spirit" },
   "flare-solar": { kind: "flare", color: "#ffb640", fire: "solar" },
   "flare-crimson": { kind: "flare", color: "#ff2a3a", fire: "crimson" },
@@ -96,22 +104,27 @@ const AURAS: Record<string, AuraStyle> = {
   prism: { kind: "prism", color: "#ffffff" },
 };
 
+/** toward white by t */
+function lift(hex: string, t: number): string {
+  const [r, g, b] = hexRgb(hex);
+  return `rgb(${Math.round(r + (255 - r) * t)},${Math.round(g + (255 - g) * t)},${Math.round(b + (255 - b) * t)})`;
+}
+
 export class Aura implements Effect {
+  accent = false;
   private t = 0;
   private grow = 0;
   private last: Emitter | null = null;
   private st: AuraStyle;
-  private a: HTMLCanvasElement | null = null;
-  private b: HTMLCanvasElement | null = null;
+  private haloC: HTMLCanvasElement | null = null;
+  private rimC: HTMLCanvasElement | null = null;
+  private ringC: HTMLCanvasElement | null = null;
   private motes: P[] = [];
-  private heat: P[] = [];
   private rings: number[] = [];
   private beat = 0;
-  /** how hard it's driven: a bonus glow runs at half */
   private amp = 0;
   private flash = 0;
   private mote: HTMLCanvasElement;
-  private blob = softSprite("rgba(255,255,255,1)", 64);
 
   constructor(variant?: string) {
     this.st = AURAS[variant ?? "glow-ice"] ?? AURAS["glow-ice"];
@@ -129,65 +142,34 @@ export class Aura implements Effect {
     const s = em?.scale ?? 100;
     const air = em?.worldVel ?? ZERO;
 
-    if (body?.length && this.grow > 0.2) {
-      // motes off the body at the full effect (and off auras from II)
-      const moteRate = lv === 3 ? 40 : this.st.kind === "flare" && lv === 2 ? 16 : 0;
-      if (Math.random() < moteRate * dt * 2 && this.motes.length < 160) {
+    if (body?.length && this.grow > 0.2 && !this.accent) {
+      // motes rise off the body at the full effect
+      const moteRate = lv === 3 ? 26 : 0;
+      if (Math.random() < moteRate * dt * 2 && this.motes.length < 120) {
         const { p, n } = onBody(body);
         this.motes.push({
           x: p.x, y: p.y, vx: n.x * s * 0.3 + (em?.bodyVel.x ?? 0) * 0.5, vy: n.y * s * 0.2 - s * rand(0.4, 0.9),
-          age: 0, life: rand(0.7, 1.3), size: rand(0.6, 1.3), seed: Math.random() * 10, k: Math.floor(Math.random() * 6),
+          age: 0, life: rand(0.7, 1.3), size: rand(0.6, 1.2), seed: Math.random() * 10, k: Math.floor(Math.random() * 6),
         });
       }
-      if (this.st.kind === "flare") {
-        const rate = (lv === 1 ? 110 : lv === 2 ? 220 : 340) * this.grow;
-        let n = rate * dt;
-        while (n > 0 && this.heat.length < 420) {
-          if (Math.random() < n) {
-            const { p, n: nv } = onBody(body);
-            this.heat.push({
-              x: p.x, y: p.y, vx: nv.x * s * 0.15 + (em?.bodyVel.x ?? 0), vy: -s * rand(0.9, 1.7),
-              age: 0, life: rand(0.18, 0.36) * (lv === 3 ? 1.3 : 1), size: s * rand(0.07, 0.12), seed: Math.random() * 10, k: 0,
-            });
-          }
-          n -= 1;
-        }
+    }
+    if (this.st.kind === "pulse" && this.grow > 0.2) {
+      // lub-dub, about 70 a minute; Level I and the accent beat once
+      const before = this.beat;
+      this.beat = (this.beat + dt / 0.86) % 1;
+      const hit = (at: number) => (before < at && this.beat >= at) || (before > this.beat && at < this.beat);
+      if (hit(0.0001)) {
+        this.rings.push(0);
+        this.flash = 1;
       }
-      if (this.st.kind === "pulse") {
-        // lub-dub, about 70 a minute; Level I only beats once
-        const before = this.beat;
-        this.beat = (this.beat + dt / 0.86) % 1;
-        const hit = (at: number) => (before < at && this.beat >= at) || (before > this.beat && at < this.beat);
-        if (hit(0.0001)) {
-          this.rings.push(0);
-          this.flash = 1;
-        }
-        if (lv > 1 && hit(0.22)) {
-          this.rings.push(0);
-          this.flash = 0.7;
-        }
+      if (lv > 1 && !this.accent && hit(0.22)) {
+        this.rings.push(0);
+        this.flash = 0.7;
       }
     }
     stepList(this.motes, dt, air, 1.4, -0.15, s);
-    // heat rises and leans back with the air
-    for (let i = this.heat.length - 1; i >= 0; i--) {
-      const p = this.heat[i];
-      p.age += dt;
-      if (p.age >= p.life) {
-        this.heat[i] = this.heat[this.heat.length - 1];
-        this.heat.pop();
-        continue;
-      }
-      // an aura hugs the body: the air only bends it back a little
-      const f = 1 - Math.exp(-1.4 * dt);
-      p.vx += (air.x - p.vx) * f;
-      p.vy -= s * 2.6 * dt;
-      p.vx += Math.sin(this.t * 8 + p.seed) * s * 1.6 * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-    }
     for (let i = this.rings.length - 1; i >= 0; i--) {
-      this.rings[i] += dt / 0.95;
+      this.rings[i] += dt / 1.05;
       if (this.rings[i] >= 1) this.rings.splice(i, 1);
     }
     this.flash *= Math.exp(-5 * dt);
@@ -201,152 +183,131 @@ export class Aura implements Effect {
   clear() {
     this.grow = 0;
     this.motes.length = 0;
-    this.heat.length = 0;
     this.rings.length = 0;
   }
 
-  /** draws the body's capsules, fattened by `k` and `pad`, into a small canvas */
-  private mask(c: HTMLCanvasElement | null, body: [Vec, Vec, number][], W: number, H: number, res: number, k: number, pad: number) {
+  /** a canvas at `res` of the stage, cleared and scaled to stage px */
+  private layer(c: HTMLCanvasElement | null, W: number, H: number, res: number) {
     const out = scratch(c, W * res, H * res);
     const g = out.getContext("2d")!;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = "source-over";
+    g.globalAlpha = 1;
     g.clearRect(0, 0, out.width, out.height);
     g.setTransform(res, 0, 0, res, 0, 0);
-    g.fillStyle = "#fff";
-    g.beginPath();
-    for (const [a, b, r] of body) capsulePath(g, a, b, r * k + pad);
-    g.fill();
-    return out;
+    return { c: out, g };
   }
 
-  private tint(c: HTMLCanvasElement, fill: string | CanvasGradient) {
-    const g = c.getContext("2d")!;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalCompositeOperation = "source-in";
-    g.fillStyle = fill;
-    g.fillRect(0, 0, c.width, c.height);
-    g.globalCompositeOperation = "source-over";
-  }
-
-  /** a moving spectrum across the body, for Prism */
-  private spectrum(c: HTMLCanvasElement, res: number, box: { x: number; y: number; w: number; h: number }) {
-    const g = c.getContext("2d")!;
-    const grad = g.createLinearGradient(box.x * res, (box.y + box.h) * res, (box.x + box.w) * res, box.y * res);
-    for (let i = 0; i <= 8; i++) grad.addColorStop(i / 8, `hsl(${(i * 45 + this.t * 90) % 360}, 100%, 62%)`);
+  /** the spectrum sliding across the body, for Prism */
+  private paint(g: CanvasRenderingContext2D, box: { x: number; y: number; w: number; h: number }): string | CanvasGradient {
+    if (this.st.kind !== "prism") return this.st.color;
+    const grad = g.createLinearGradient(box.x, box.y + box.h, box.x + box.w, box.y);
+    for (let i = 0; i <= 8; i++) grad.addColorStop(i / 8, `hsl(${(i * 45 + this.t * 90) % 360}, 100%, 64%)`);
     return grad;
   }
 
   draw(ctx: CanvasRenderingContext2D) {
     const e = this.last;
-    const body = e?.body;
-    if (!e || !body?.length || this.grow < 0.01) return;
+    if (!e || this.grow < 0.01) return;
+    const shapes = bodyShapes(e);
+    if (!shapes.length) return;
     const W = ctx.canvas.width;
     const H = ctx.canvas.height;
     const s = e.scale;
-    const lv = lvl(e);
+    const quiet = this.accent;
+    const lv = quiet ? 1 : lvl(e);
     const G = this.grow * this.amp;
     const st = this.st;
-    const breath = 0.78 + 0.22 * Math.sin(this.t * 2.1);
-    const pts = body.flatMap(([a, b]) => [a, b]);
-    const box = bounds(pts, s * 0.6);
-    const fill = (c: HTMLCanvasElement, res: number) => (st.kind === "prism" ? this.spectrum(c, res, box) : st.color);
+    const breath = 0.84 + 0.16 * Math.sin(this.t * 2.1);
+    const pts = (e.body ?? []).flatMap(([a, b]) => [a, b]);
+    const box = pts.length ? bounds(pts, s * 0.6) : { x: 0, y: 0, w: W, h: H };
 
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.globalCompositeOperation = "lighter";
 
-    const soft = (c: HTMLCanvasElement, alpha: number, jitter: number) => {
-      // four offset taps smooth out the upscale
-      ctx.globalAlpha = alpha / 4;
-      for (const [dx, dy] of [
-        [-jitter, -jitter],
-        [jitter, -jitter],
-        [-jitter, jitter],
-        [jitter, jitter],
-      ]) {
-        ctx.drawImage(c, dx, dy, W, H);
+    // halo: three nested outlines, widest faintest, blurred by the
+    // upscale, with the body cut back out so it stays dark
+    if (st.kind !== "pulse" || this.flash > 0.02) {
+      const hr = 0.16;
+      const { c, g } = this.layer(this.haloC, W, H, hr);
+      this.haloC = c;
+      g.globalCompositeOperation = "lighter";
+      const reach = s * (quiet ? 0.1 : lv === 1 ? 0.12 : lv === 2 ? 0.2 : 0.26) * breath;
+      g.fillStyle = this.paint(g, box);
+      for (const [k, a] of [
+        [1, 0.28],
+        [0.6, 0.34],
+        [0.28, 0.42],
+      ] as [number, number][]) {
+        g.globalAlpha = a;
+        paintShapes(g, shapes, reach * k);
       }
-    };
-
-    // wide bloom, from Level II
-    if (lv > 1 && st.kind !== "pulse") {
-      this.b = this.mask(this.b, body, W, H, 0.08, 1.9, s * 0.08);
-      this.tint(this.b, fill(this.b, 0.08));
-      soft(this.b, (st.kind === "flare" ? 0.4 : 0.55) * G * breath, s * 0.06);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = "destination-out";
+      g.fillStyle = "#000";
+      paintShapes(g, shapes, 0);
+      const pulse = st.kind === "pulse" ? this.flash : 1;
+      ctx.globalAlpha = (quiet ? 0.32 : lv === 1 ? 0.5 : 0.75) * G * pulse;
+      ctx.drawImage(c, 0, 0, W, H);
     }
 
-    if (st.kind === "pulse") {
-      // a heartbeat flash on the body, then rings of the outline
-      const res = 0.25;
-      this.a = this.mask(this.a, body, W, H, res, 1.2, s * 0.03);
-      this.tint(this.a, st.color);
-      soft(this.a, (0.22 + 0.5 * this.flash) * G, s * 0.02);
+    // rim: the outline grown by a hair, minus the body
+    if (st.kind !== "pulse") {
+      const rr = 0.6;
+      const { c, g } = this.layer(this.rimC, W, H, rr);
+      this.rimC = c;
+      const w = Math.max(1.6 / rr, s * (lv === 3 ? 0.03 : 0.024));
+      g.fillStyle = st.kind === "prism" ? this.paint(g, box) : lift(st.color, 0.4);
+      paintShapes(g, shapes, w);
+      g.globalCompositeOperation = "destination-out";
+      g.fillStyle = "#000";
+      paintShapes(g, shapes, 0);
+      ctx.globalAlpha = (quiet ? 0.42 : 0.85) * G * (0.9 + 0.1 * breath);
+      ctx.drawImage(c, 0, 0, W, H);
+    }
+
+    // heartbeat: rings of the outline travel outward and fade
+    if (st.kind === "pulse" && this.rings.length) {
+      const rr = 0.45;
       for (const f of this.rings) {
-        const off = s * (0.06 + f * (lv === 3 ? 1.1 : 0.8));
-        const band = s * (0.05 + 0.04 * (1 - f));
-        const c = this.mask(null, body, W, H, res, 1, off);
-        const g = c.getContext("2d")!;
-        g.setTransform(res, 0, 0, res, 0, 0);
+        const { c, g } = this.layer(this.ringC, W, H, rr);
+        this.ringC = c;
+        const off = s * (0.04 + f * (quiet ? 0.45 : lv === 3 ? 0.95 : 0.7));
+        const band = Math.max(1.6 / rr, s * 0.03 * (1 - f * 0.5));
+        g.fillStyle = lift(st.color, 0.25);
+        paintShapes(g, shapes, off + band);
         g.globalCompositeOperation = "destination-out";
-        g.beginPath();
-        for (const [a, b, r] of body) capsulePath(g, a, b, r + Math.max(0, off - band));
-        g.fill();
-        this.tint(c, st.color);
-        soft(c, Math.pow(1 - f, 1.4) * 0.9 * G, s * 0.012);
+        g.fillStyle = "#000";
+        paintShapes(g, shapes, off);
+        ctx.globalAlpha = Math.pow(1 - f, 1.5) * (quiet ? 0.45 : 0.9) * G;
+        ctx.drawImage(c, 0, 0, W, H);
       }
-    } else {
-      // tight glow, always
-      const res = 0.25;
-      this.a = this.mask(this.a, body, W, H, res, 1.35, s * 0.04);
-      this.tint(this.a, fill(this.a, res));
-      soft(this.a, (lv === 1 ? 0.4 : lv === 2 ? 0.55 : 0.7) * G * breath, s * 0.025);
     }
 
     // flame off the whole outline
-    if (st.kind === "flare" && st.fire) {
+    if (st.kind === "flare" && st.fire && !quiet) {
       const gl = GLField.get();
       if (gl) {
-        const m = gl.begin(W, H);
-        const step = s * 0.12;
-        m.globalAlpha = (lv === 1 ? 0.18 : 0.3) * G;
-        for (const [a, b, r] of body) {
-          const L = Math.hypot(b.x - a.x, b.y - a.y);
-          const n = Math.max(1, Math.ceil(L / step));
-          const nx = L > 0 ? -(b.y - a.y) / L : 1;
-          const ny = L > 0 ? (b.x - a.x) / L : 0;
-          for (let k = 0; k <= n; k++) {
-            const x = a.x + ((b.x - a.x) * k) / n;
-            const y = a.y + ((b.y - a.y) * k) / n;
-            for (const side of [-1, 1]) {
-              const br = s * 0.11;
-              m.drawImage(this.blob, x + nx * r * side - br, y + ny * r * side - br, br * 2, br * 2);
-            }
-          }
-        }
-        for (const p of this.heat) {
-          const f = p.age / p.life;
-          const r = p.size * (0.8 + f);
-          m.globalAlpha = 0.4 * Math.pow(1 - f, 1.2) * G;
-          m.drawImage(this.blob, p.x - r, p.y - r, r * 2, r * 2);
-        }
-        const rel = { x: e.worldVel.x - e.bodyVel.x, y: 0 };
-        const lean = Math.max(-0.9, Math.min(0.9, rel.x / (s * 6)));
-        const fire = gl.renderFire({ t: this.t, dir: { x: lean, y: -1 }, size: s * (lv === 3 ? 0.95 : 0.75), palette: FIRE_PALETTES[st.fire] });
+        gl.begin(W, H);
+        gl.heatShape(shapes, 1, 0.4);
+        const rel = e.worldVel.x - e.bodyVel.x;
+        const lean = Math.max(-0.7, Math.min(0.7, rel / (s * 9)));
+        const fire = gl.renderFire({
+          t: this.t,
+          dir: { x: lean, y: -1 },
+          len: s * (lv === 1 ? 0.42 : lv === 2 ? 0.62 : 0.8),
+          palette: st.fire,
+          hollow: 1,
+          detail: 1.5,
+          grow: G,
+        });
+        if (!st.dark) bloom(ctx, fire, W, H, 0.5 * G);
         ctx.globalCompositeOperation = st.dark ? "source-over" : "lighter";
         ctx.globalAlpha = 1;
         ctx.drawImage(fire, 0, 0, W, H);
         ctx.globalCompositeOperation = "lighter";
       }
-    }
-
-    // lit from inside, at the full effect
-    if (lv === 3 && st.kind !== "pulse") {
-      const res = 0.25;
-      const c = this.mask(null, body, W, H, res, 0.92, 0);
-      this.tint(c, fill(c, res));
-      ctx.globalAlpha = 0.16 * G * breath;
-      ctx.drawImage(c, 0, 0, W, H);
     }
 
     const prism = ["#ff3b6b", "#ffb03b", "#f4ff3b", "#3bff8a", "#3bd8ff", "#c75cff"];
@@ -355,7 +316,6 @@ export class Aura implements Effect {
       ctx.globalAlpha = Math.sin(Math.PI * f) * G;
       const d = m.size * (s / 110) * (st.kind === "prism" ? 9 : 4);
       if (st.kind === "prism") {
-        // glints that take a color from the spectrum
         const [r, g, b] = hexRgb(prism[m.k % prism.length]);
         ctx.fillStyle = `rgb(${r},${g},${b})`;
         ctx.globalAlpha *= 0.6;
@@ -459,76 +419,109 @@ export class Ribbons implements Effect {
     const life = (lv === 1 ? 0.45 : lv === 2 ? 0.7 : 1.0) * (this.rainbow ? 1.5 : 1);
     ctx.save();
     ctx.lineJoin = "round";
-    // the flutter: a wave that travels down each ribbon, growing from
-    // nothing at the knot to full swing at the tail
-    const wave = (p: RibbonPt, idx: number) => {
-      const amp = s * (this.rainbow ? 0.1 : 0.16) * Math.min(1, (p.age / life) * 2.5);
-      return { x: p.x, y: p.y + Math.sin(p.age * 8 - this.t * 1.5 + idx * 2.1) * amp, age: p.age };
-    };
     this.trails.forEach((raw, idx) => {
-      if (raw.length < 3) return;
-      const tr = raw.map((p) => wave(p, idx));
-      for (let i = tr.length - 1; i > 0; i--) {
-        const a = tr[i];
-        const b = tr[i - 1];
+      if (raw.length < 4) return;
+      // the centerline: the flutter is a wave that travels down the
+      // ribbon, growing from nothing at the knot; then smoothed, so the
+      // strip bends instead of kinking
+      let pts = raw.map((p) => {
+        const amp = s * (this.rainbow ? 0.09 : 0.15) * Math.min(1, (p.age / life) * 2.5);
+        return { x: p.x, y: p.y + Math.sin(p.age * 7 - this.t * 1.5 + idx * 2.1) * amp, f: p.age / life };
+      });
+      for (let pass = 0; pass < 2; pass++) {
+        pts = pts.map((p, k) => {
+          const a = pts[Math.max(0, k - 1)];
+          const b = pts[Math.min(pts.length - 1, k + 1)];
+          return { x: (a.x + p.x * 2 + b.x) / 4, y: (a.y + p.y * 2 + b.y) / 4, f: p.f };
+        });
+      }
+      const n = pts.length;
+      const nrm = pts.map((p, k) => {
+        const a = pts[Math.max(0, k - 1)];
+        const b = pts[Math.min(n - 1, k + 1)];
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const L = Math.hypot(dx, dy) || 1;
-        const nx = -dy / L;
-        const ny = dx / L;
-        const f = b.age / life;
-        const fade = Math.min(1, (1 - f) * 1.6) * I;
-        if (this.rainbow) {
-          const bw = s * 0.032 * (1 + f * 1.6);
-          ctx.globalCompositeOperation = "lighter";
-          RAINBOW.forEach((c, j) => {
-            const o0 = (j - 2.5) * s * 0.032 * (1 + (a.age / life) * 1.6);
-            const o1 = (j - 2.5) * bw;
-            ctx.globalAlpha = fade * 0.7;
-            ctx.fillStyle = c;
-            ctx.beginPath();
-            ctx.moveTo(a.x + nx * (o0 - bw / 2), a.y + ny * (o0 - bw / 2));
-            ctx.lineTo(a.x + nx * (o0 + bw / 2), a.y + ny * (o0 + bw / 2));
-            ctx.lineTo(b.x + nx * (o1 + bw / 2), b.y + ny * (o1 + bw / 2));
-            ctx.lineTo(b.x + nx * (o1 - bw / 2), b.y + ny * (o1 - bw / 2));
-            ctx.closePath();
-            ctx.fill();
-          });
-          continue;
+        return { x: -dy / L, y: dx / L };
+      });
+
+      if (this.rainbow) {
+        // six bands side by side, spreading as the rainbow trails
+        ctx.globalCompositeOperation = "lighter";
+        const bw = (f: number) => s * 0.03 * (1 + f * 1.5);
+        RAINBOW.forEach((c, j) => {
+          ctx.globalAlpha = 0.75 * I;
+          ctx.fillStyle = c;
+          ctx.beginPath();
+          for (let k = 0; k < n; k++) {
+            const w = bw(pts[k].f);
+            const o = (j - 3) * w;
+            const x = pts[k].x + nrm[k].x * o;
+            const y = pts[k].y + nrm[k].y * o;
+            if (k) ctx.lineTo(x, y);
+            else ctx.moveTo(x, y);
+          }
+          for (let k = n - 1; k >= 0; k--) {
+            const w = bw(pts[k].f) * (1 - Math.pow(pts[k].f, 3) * 0.6);
+            const o = (j - 3) * bw(pts[k].f) + w;
+            ctx.lineTo(pts[k].x + nrm[k].x * o, pts[k].y + nrm[k].y * o);
+          }
+          ctx.closePath();
+          ctx.fill();
+        });
+        if (lv === 3) {
+          // sparkle where the rainbow leaves the body
+          const h = pts[n - 1];
+          ctx.globalAlpha = (0.6 + 0.4 * Math.sin(this.t * 9)) * I;
+          const d = s * 0.6;
+          ctx.drawImage(this.glint, h.x - d / 2, h.y - d / 2, d, d);
         }
-        const tw = Math.cos(b.age * 6 + idx * 1.3 + this.t * 0.5);
-        const w0 = s * 0.1 * (1 - (a.age / life) * 0.5) * Math.max(0.1, Math.abs(Math.cos(a.age * 6 + idx * 1.3 + this.t * 0.5)));
-        const w1 = s * 0.1 * (1 - f * 0.5) * Math.max(0.1, Math.abs(tw));
-        const [front, back] = SILK[idx % SILK.length];
-        ctx.globalCompositeOperation = "source-over";
-        ctx.globalAlpha = fade * 0.92;
-        ctx.fillStyle = tw > 0 ? front : back;
+        return;
+      }
+
+      // silk: one continuous strip that twists about twice along its
+      // length. Edge-on it narrows to a line of light; the back face is
+      // a shade darker. The tail tapers away rather than fading.
+      const [front, back] = SILK[idx % SILK.length];
+      const tw = pts.map((p) => Math.cos(p.f * Math.PI * 2.2 + this.t * 0.9 + idx * 1.3));
+      const w = pts.map((p, k) => s * 0.085 * (1 - Math.pow(p.f, 2)) * Math.max(0.1, Math.abs(tw[k])));
+      const L = pts.map((p, k) => ({ x: p.x + nrm[k].x * w[k], y: p.y + nrm[k].y * w[k] }));
+      const R = pts.map((p, k) => ({ x: p.x - nrm[k].x * w[k], y: p.y - nrm[k].y * w[k] }));
+      const run = (a: number, b: number, col: string) => {
+        ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.moveTo(a.x + nx * w0, a.y + ny * w0);
-        ctx.lineTo(b.x + nx * w1, b.y + ny * w1);
-        ctx.lineTo(b.x - nx * w1, b.y - ny * w1);
-        ctx.lineTo(a.x - nx * w0, a.y - ny * w0);
+        ctx.moveTo(L[a].x, L[a].y);
+        for (let k = a + 1; k <= b; k++) ctx.lineTo(L[k].x, L[k].y);
+        for (let k = b; k >= a; k--) ctx.lineTo(R[k].x, R[k].y);
         ctx.closePath();
         ctx.fill();
-        // edge-on, the silk catches a line of light
-        if (Math.abs(tw) < 0.35) {
-          ctx.globalCompositeOperation = "lighter";
-          ctx.globalAlpha = (0.35 - Math.abs(tw)) * 1.6 * fade;
-          ctx.strokeStyle = "#fff6ee";
-          ctx.lineWidth = Math.max(1, s * 0.012);
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.stroke();
+      };
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = I;
+      // the back face under the whole strip, then the front face over the
+      // stretches where it is turned toward us
+      run(0, n - 1, back);
+      let start = -1;
+      for (let k = 0; k < n; k++) {
+        const on = tw[k] >= 0;
+        if (on && start < 0) start = k;
+        if ((!on || k === n - 1) && start >= 0) {
+          run(Math.max(0, start - 1), k, front);
+          start = -1;
         }
       }
-      if (this.rainbow && lv === 3) {
-        // sparkle where the rainbow leaves the body
-        const h = tr[tr.length - 1];
-        ctx.globalCompositeOperation = "lighter";
-        ctx.globalAlpha = (0.6 + 0.4 * Math.sin(this.t * 9)) * I;
-        const d = s * 0.6;
-        ctx.drawImage(this.glint, h.x - d / 2, h.y - d / 2, d, d);
+      // light caught along the edge where it turns
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = "#fff6ee";
+      ctx.lineWidth = Math.max(1, s * 0.01);
+      for (let k = 1; k < n; k++) {
+        const edge = 1 - Math.min(1, Math.abs(tw[k]) / 0.3);
+        if (edge <= 0) continue;
+        ctx.globalAlpha = edge * 0.7 * I * (1 - pts[k].f);
+        ctx.beginPath();
+        ctx.moveTo(pts[k - 1].x, pts[k - 1].y);
+        ctx.lineTo(pts[k].x, pts[k].y);
+        ctx.stroke();
       }
     });
     ctx.restore();

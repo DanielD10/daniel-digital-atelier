@@ -23,11 +23,14 @@
 import type { EffectId } from "@/lib/nertia";
 import { FIRE_PALETTES, GLField, type FirePalette } from "./glfield";
 import {
+  BoltPainter,
   System,
+  bloom,
   blurSprite,
   capsulePath,
   centroid,
   channel,
+  glintSprite,
   hexRgb,
   lerpV,
   levelOf,
@@ -36,8 +39,10 @@ import {
   quad,
   rampAt,
   rand,
+  scratch,
   softSprite,
   BOLT_STYLES,
+  strokeBolt,
   type BoltStyle,
   type Effect,
   type Emitter,
@@ -49,13 +54,12 @@ import { createSetEffect } from "./effects-set";
 export type { Effect, Emitter, Vec } from "./fxkit";
 
 /* ═══════════════════════ HEAT SHIFT — FLAMES ═══════════════════════
-   Real fire, three layers deep:
-   1. heat particles — they carry the physics (rise, trail behind a
-      runner) and are drawn only into the shader's heat mask;
-   2. the fire shader turns that heat into licking, flickering flame
-      with a white-gold core and Heat Shift magenta at the tips;
-   3. embers and smoke in 2D on top and underneath, and the fire
-      throws warm light back onto the runner.
+   The garment burns. Its own shape is the heat source, and the fire
+   shader grows flame off whichever edges face downwind: up and back off
+   a runner, straight up off someone standing still. The fabric itself
+   stays visible, and only its edge glows white-hot.
+   On top of that: embers from Level II, and at the full effect the
+   fire throws a flickering warm light back onto the body.
    Without WebGL it falls back to stretched glowing sprites. */
 
 type FlameStyle = {
@@ -63,33 +67,28 @@ type FlameStyle = {
   embers: string[];
   /** light the fire throws on the runner */
   light: string;
-  smoke: string;
   /** black flame is laid over the scene instead of added to it */
   dark?: boolean;
 };
 
 const FLAME_STYLES: Record<string, FlameStyle> = {
-  heat: { pal: "heat", embers: ["#fff3c4", "#ffc35a", "#ff7a2a", "#e0218a", "#7a1020"], light: "rgba(255,120,40,0.6)", smoke: "rgba(60,48,46,0.55)" },
-  cold: { pal: "cold", embers: ["#ffffff", "#c4f2ff", "#5cc8ff", "#2f7bff", "#14246e"], light: "rgba(70,150,255,0.6)", smoke: "rgba(38,46,66,0.5)" },
-  void: { pal: "void", embers: ["#f0dcff", "#b066ff", "#7a2fd6", "#3a0f6e", "#120420"], light: "rgba(150,70,255,0.4)", smoke: "rgba(8,4,14,0.75)", dark: true },
+  heat: { pal: "heat", embers: ["#fff3d0", "#ffc35a", "#ff7a2a", "#e8402a", "#7a1a10"], light: "rgba(255,120,40,0.55)" },
+  cold: { pal: "cold", embers: ["#ffffff", "#c4f2ff", "#5cc8ff", "#2f7bff", "#14246e"], light: "rgba(70,150,255,0.55)" },
+  void: { pal: "void", embers: ["#f0dcff", "#b066ff", "#7a2fd6", "#3a0f6e", "#120420"], light: "rgba(140,70,255,0.5)", dark: true },
 };
 
 class Flames extends System {
-  protected max = 720;
+  protected max = 240;
+  private noGL: boolean;
   private ramp: HTMLCanvasElement[];
   private ember: HTMLCanvasElement;
-  private blob: HTMLCanvasElement;
-  private puff: HTMLCanvasElement;
   private glow: HTMLCanvasElement;
-  private smoke: P[] = [];
   private iNow = 0;
   private st: FlameStyle;
-  private emberCols: string[];
 
   constructor(variant?: string) {
     super();
     this.st = FLAME_STYLES[variant ?? "heat"] ?? FLAME_STYLES.heat;
-    this.emberCols = this.st.embers;
     // 2D fallback: the fire ramp, core to tip, as soft sprites
     const pal = FIRE_PALETTES[this.st.pal];
     const alphas = [0.75, 0.72, 0.68, 0.6, 0.45, 0.3, 0.14];
@@ -100,29 +99,30 @@ class Flames extends System {
     });
     const [er, eg, eb] = hexRgb(this.st.embers[1]);
     this.ember = softSprite(`rgba(${er},${eg},${eb},1)`, 16, 0.3);
-    this.blob = softSprite("rgba(255,255,255,1)", 64);
-    this.puff = softSprite(this.st.smoke, 64);
     this.glow = softSprite(this.st.light, 128);
+    this.noGL = !GLField.get();
+    if (this.noGL) this.max = 720;
   }
 
   protected rate(e: Emitter) {
-    return 120 + e.scale * 3.2;
+    const lv = lvl(e);
+    // without WebGL the fire itself is particles; with it, only embers
+    if (this.noGL) return 120 + e.scale * 3.2;
+    return lv === 1 ? 0 : (lv === 2 ? 12 : 22) + e.scale * 0.04;
   }
 
   protected spawn(e: Emitter, at: Vec): P {
     const s = e.scale;
-    // embers come in at Level II, and thicken at the full effect
     const lv = lvl(e);
-    const ember = lv > 1 && Math.random() < (lv === 3 ? 0.11 : 0.06);
+    const ember = !this.noGL || (lv > 1 && Math.random() < 0.08);
     return {
-      x: at.x + rand(-0.04, 0.04) * s,
-      y: at.y + rand(-0.04, 0.04) * s,
+      x: at.x + rand(-0.05, 0.05) * s,
+      y: at.y + rand(-0.05, 0.05) * s,
       vx: e.bodyVel.x * 0.85 + rand(-0.35, 0.35) * s * (ember ? 2 : 1),
       vy: e.bodyVel.y * 0.85 - rand(0.6, 1.5) * s * (ember ? 1.4 : 1),
       age: 0,
-      // each level makes the fire taller and longer, not just denser
-      life: ember ? rand(0.9, 1.9) : rand(0.38, 0.8) * (lv === 1 ? 0.5 : lv === 2 ? 0.8 : 1.1),
-      size: ember ? rand(0.6, 1.5) : rand(0.12, 0.24) * s * (lv === 1 ? 0.6 : lv === 2 ? 0.82 : 1.05),
+      life: ember ? rand(0.8, 1.7) : rand(0.38, 0.8) * (lv === 1 ? 0.5 : lv === 2 ? 0.8 : 1.1),
+      size: ember ? rand(0.6, 1.4) : rand(0.12, 0.24) * s * (lv === 1 ? 0.6 : lv === 2 ? 0.82 : 1.05),
       seed: Math.random() * 100,
       k: ember ? 1 : 0,
     };
@@ -130,143 +130,99 @@ class Flames extends System {
 
   protected step(p: P, dt: number, e: Emitter | null) {
     const s = e ? e.scale : 100;
-    this.drag(p, dt, e, p.k ? 1.5 : 4.2);
+    this.drag(p, dt, e, p.k ? 1.5 : 3.2);
     // buoyancy: hot gas keeps climbing even as the air drags it back
-    p.vy -= s * (p.k ? 1.1 : 2.8) * dt;
-    // curl, so tongues lick and embers swirl
-    p.vx += Math.sin(this.t * (p.k ? 5 : 9) + p.seed) * s * (p.k ? 3 : 2.2) * dt;
+    p.vy -= s * (p.k ? 1.1 : 2.4) * dt;
+    p.vx += Math.sin(this.t * (p.k ? 5 : 8) + p.seed) * s * (p.k ? 3 : 1.6) * dt;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-  }
-
-  protected onDeath(p: P) {
-    // flame tips that burn out leave a wisp of smoke (Level II up)
-    if (p.k === 0 && lvl(this.last) > 1 && Math.random() < 0.06 && this.smoke.length < 70) {
-      this.smoke.push({ ...p, age: 0, life: rand(1, 1.8), size: p.size * 0.9, vy: p.vy * 0.4, k: 0 });
-    }
   }
 
   update(dt: number, e: Emitter | null, intensity: number) {
     this.iNow = intensity;
     super.update(dt, e, intensity);
-    const air = this.last?.worldVel ?? { x: 0, y: 0 };
-    const s = this.last?.scale ?? 100;
-    for (let i = this.smoke.length - 1; i >= 0; i--) {
-      const q = this.smoke[i];
-      q.age += dt;
-      if (q.age >= q.life) {
-        this.smoke.splice(i, 1);
-        continue;
-      }
-      const f = 1 - Math.exp(-1.6 * dt);
-      q.vx += (air.x - q.vx) * f;
-      q.vy -= s * 0.6 * dt;
-      q.x += q.vx * dt;
-      q.y += q.vy * dt;
-    }
-  }
-
-  clear() {
-    super.clear();
-    this.smoke.length = 0;
   }
 
   draw(ctx: CanvasRenderingContext2D) {
     const gl = GLField.get();
     const e = this.last;
     if (!gl || !e) return this.draw2D(ctx);
+    if (this.iNow < 0.01 && !this.ps.length) return;
     const W = ctx.canvas.width;
     const H = ctx.canvas.height;
     const s = e.scale;
+    const lv = lvl(e);
     ctx.save();
 
-    // smoke first, under the fire
-    for (const q of this.smoke) {
-      const f = q.age / q.life;
-      ctx.globalAlpha = Math.sin(Math.PI * f) * 0.3;
-      const d = q.size * (1.2 + f * 2.6) * 2;
-      ctx.drawImage(this.puff, q.x - d / 2, q.y - d / 2, d, d);
-    }
-
-    // heat mask: the garment edge itself, then every heat particle
-    const lv = lvl(e);
+    // heat: the garment itself, then the loose licks
     const m = gl.begin(W, H);
-    if (this.iNow > 0.02 && e.path.length > 1) {
-      m.globalAlpha = (lv === 1 ? 0.1 : lv === 2 ? 0.26 : 0.45) * this.iNow;
-      const step = s * 0.07;
-      for (let i = 1; i < e.path.length; i++) {
-        const a = e.path[i - 1];
-        const b = e.path[i];
-        const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step));
-        for (let k = 0; k < n; k++) {
-          const x = a.x + ((b.x - a.x) * k) / n;
-          const y = a.y + ((b.y - a.y) * k) / n;
-          const r = s * 0.15;
-          m.drawImage(this.blob, x - r, y - r, r * 2, r * 2);
-        }
+    if (this.iNow > 0.01) {
+      if (e.garment?.length) gl.heatShape(e.garment);
+      else if (e.path.length > 1) {
+        m.globalAlpha = 1;
+        m.strokeStyle = "#f00";
+        m.lineWidth = s * 0.2;
+        m.lineCap = "round";
+        m.lineJoin = "round";
+        m.beginPath();
+        m.moveTo(e.path[0].x, e.path[0].y);
+        for (const q of e.path) m.lineTo(q.x, q.y);
+        m.stroke();
       }
-    }
-    for (const p of this.ps) {
-      if (p.k) continue;
-      const f = p.age / p.life;
-      const r = p.size * (0.75 + 1.1 * f);
-      m.globalAlpha = 0.4 * Math.pow(1 - f, 1.3);
-      m.drawImage(this.blob, p.x - r, p.y - r, r * 2, r * 2);
     }
 
     // flames lick up and back along the air moving past the body
     const rel = { x: e.worldVel.x - e.bodyVel.x, y: e.worldVel.y - e.bodyVel.y };
-    const lean = Math.min(1.0, Math.hypot(rel.x, rel.y) / (s * 5));
     const rl = Math.hypot(rel.x, rel.y) || 1;
-    const dir = { x: (rel.x / rl) * lean, y: -1 + (rel.y / rl) * lean };
-    const fire = gl.renderFire({ t: this.t, dir, size: s * (lv === 1 ? 0.6 : lv === 2 ? 0.85 : 1.15), palette: this.st.pal });
+    const lean = Math.min(1.4, rl / (s * 4.5));
+    const dir = { x: (rel.x / rl) * lean, y: -1 + (rel.y / rl) * lean * 0.3 };
+    const len = s * (lv === 1 ? 0.95 : lv === 2 ? 1.4 : 1.9);
+    const fire = gl.renderFire({ t: this.t, dir, len, palette: this.st.pal, hollow: 0.92, grow: this.iNow });
+
     if (this.st.dark && this.iNow > 0.02) {
       // black fire needs something behind it to be black against: a
       // violet haze, so the flame reads as a hole with a lit rim
       const c = centroid(e.path);
+      const dl = Math.hypot(dir.x, dir.y) || 1;
       ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = 0.5 * this.iNow;
-      const d = s * 6;
-      ctx.drawImage(this.glow, c.x - d * 0.65, c.y - d * 0.6, d, d);
+      ctx.globalAlpha = 0.7 * this.iNow;
+      const d = len * 2.6;
+      ctx.drawImage(this.glow, c.x + (dir.x / dl) * len * 0.45 - d / 2, c.y + (dir.y / dl) * len * 0.45 - d / 2, d, d);
     }
+    if (!this.st.dark) bloom(ctx, fire, W, H, 0.55 * this.iNow);
     ctx.globalCompositeOperation = this.st.dark ? "source-over" : "lighter";
     ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = true;
     ctx.drawImage(fire, 0, 0, W, H);
     ctx.globalCompositeOperation = "lighter";
 
     // at the full effect the fire lights the runner, flickering (black
     // flame doesn't give off light)
     if (this.iNow > 0.02 && lv === 3 && !this.st.dark) {
-      let cx = 0;
-      let cy = 0;
-      for (const p of e.path) {
-        cx += p.x;
-        cy += p.y;
-      }
-      cx /= e.path.length;
-      cy /= e.path.length;
-      const flick = 0.72 + 0.18 * Math.sin(this.t * 23) + 0.1 * Math.sin(this.t * 7.3 + 1);
-      ctx.globalAlpha = 0.22 * this.iNow * flick * (e.power ?? 1);
-      const d = s * 5;
-      ctx.drawImage(this.glow, cx - d / 2, cy - d / 2, d, d);
+      const c = centroid(e.path);
+      const flick = 0.75 + 0.15 * Math.sin(this.t * 23) + 0.1 * Math.sin(this.t * 7.3 + 1);
+      ctx.globalAlpha = 0.16 * this.iNow * flick;
+      const d = s * 3.6;
+      ctx.drawImage(this.glow, c.x - d / 2 + dir.x * s * 0.3, c.y - d / 2 - s * 0.2, d, d);
     }
 
     // embers: short streaks with hot heads, cooling as they climb
     const sc = s / 110;
+    const cols = this.st.embers;
     ctx.lineCap = "round";
     for (const p of this.ps) {
       if (!p.k) continue;
       const f = p.age / p.life;
-      const col = this.emberCols[Math.min(this.emberCols.length - 1, Math.floor(f * this.emberCols.length))];
+      const col = cols[Math.min(cols.length - 1, Math.floor(f * cols.length))];
       const tw = 0.6 + 0.4 * Math.sin(this.t * 31 + p.seed);
-      ctx.globalAlpha = (1 - f * f) * tw;
+      ctx.globalAlpha = (1 - f * f) * tw * Math.max(this.iNow, 0.3);
       ctx.strokeStyle = col;
       ctx.lineWidth = Math.max(0.8, p.size * sc);
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x - p.vx * 0.022, p.y - p.vy * 0.022);
+      ctx.lineTo(p.x - p.vx * 0.02, p.y - p.vy * 0.02);
       ctx.stroke();
-      const d = p.size * sc * 6;
+      const d = p.size * sc * 5;
       ctx.drawImage(this.ember, p.x - d / 2, p.y - d / 2, d, d);
     }
     ctx.restore();
@@ -286,7 +242,7 @@ class Flames extends System {
         continue;
       }
       const swell = Math.sin(Math.PI * Math.min(1, f * 1.6));
-      const d = p.size * (0.55 + 0.7 * swell) * (1 - f * 0.55) * 2;
+      const d = p.size * (0.9 + 1.2 * swell) * (1 - f * 0.55) * 2;
       const idx = Math.min(n - 1, Math.floor(f * n));
       ctx.globalAlpha = 1 - f * f;
       const sp = Math.hypot(p.vx, p.vy) || 1;
@@ -754,12 +710,11 @@ class Lightning implements Effect {
   private intensity = 0;
   private last: Emitter | null = null;
   private glow: HTMLCanvasElement;
-  private dot: HTMLCanvasElement;
+  private painter = new BoltPainter();
 
   constructor(variant?: string) {
     this.st = BOLT_STYLES[variant ?? "storm"] ?? BOLT_STYLES.storm;
     this.glow = softSprite(this.st.glow, 128);
-    this.dot = softSprite(this.st.spark, 16, 0.3);
   }
 
   /** rebuild a bolt's shape (each restrike takes a new path) */
@@ -807,7 +762,7 @@ class Lightning implements Effect {
       life: rand(0.32, 0.5),
       // restrike times: the channel flickers on and off
       strikes: [0, rand(0.06, 0.1), rand(0.16, 0.24)].slice(0, 2 + (Math.random() < 0.6 ? 1 : 0)),
-      width: s * rand(0.034, 0.05),
+      width: s * rand(0.011, 0.015),
       lit: 2,
     };
     this.shape(b, power);
@@ -906,59 +861,35 @@ class Lightning implements Effect {
     this.flash = 0;
   }
 
-  /** one channel, drawn as plasma: violet bloom, cyan body, white core */
-  private stroke(ctx: CanvasRenderingContext2D, pts: Vec[], ox: number, oy: number, w: number, a: number) {
-    const path = () => {
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x + ox, pts[0].y + oy);
-      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x + ox, pts[i].y + oy);
-    };
-    for (const [mul, col, al] of [
-      [9, this.st.stroke[0], 0.22],
-      [3.5, this.st.stroke[1], 0.6],
-      [1, this.st.stroke[2], 1],
-    ] as [number, string, number][]) {
-      ctx.globalAlpha = a * al;
-      ctx.strokeStyle = col;
-      ctx.lineWidth = Math.max(0.8, w * mul);
-      path();
-      ctx.stroke();
-    }
-  }
-
   draw(ctx: CanvasRenderingContext2D) {
     const e = this.last;
     if (!e) return;
     const s = e.scale;
     const W = ctx.canvas.width;
     const H = ctx.canvas.height;
+    const I = this.intensity;
+    const P = this.painter;
+    P.begin(W, H);
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
 
     // at the full effect a strike lights the whole scene for an instant
-    if (this.flash > 0.02) {
-      ctx.globalAlpha = lvl(e) === 3 ? this.flash * 0.1 * this.intensity : 0;
+    if (this.flash > 0.02 && lvl(e) === 3) {
+      ctx.globalAlpha = this.flash * 0.07 * I;
       ctx.fillStyle = this.st.flash;
       ctx.fillRect(0, 0, W, H);
-      const c = centroid(e.path);
-      ctx.globalAlpha = this.flash * 0.6 * this.intensity;
-      const d = s * 6;
-      ctx.drawImage(this.glow, c.x - d / 2, c.y - d / 2, d, d);
     }
-
-    // a constant cold glow on the chrome, flickering with the arcs
-    if (this.intensity > 0.05) {
+    // a cold glow on the garment, flickering with the arcs
+    if (I > 0.05) {
       const c = centroid(e.path);
-      ctx.globalAlpha = (0.12 + 0.08 * Math.random()) * this.intensity;
-      const d = s * 3;
+      ctx.globalAlpha = (0.08 + 0.06 * Math.random() + this.flash * 0.3) * I;
+      const d = s * 2.6;
       ctx.drawImage(this.glow, c.x - d / 2, c.y - d / 2, d, d);
     }
 
     for (const a of this.arcs) {
       const f = a.age / a.life;
-      this.stroke(ctx, a.pts, 0, 0, s * 0.014, (1 - f) * this.intensity);
+      strokeBolt(ctx, a.pts, 0, 0, s * 0.0065, (1 - f) * I, this.st, P);
     }
 
     for (const b of this.bolts) {
@@ -968,43 +899,34 @@ class Lightning implements Effect {
       let on = 0;
       for (const st of b.strikes) {
         const dtS = b.age - st;
-        if (dtS >= 0 && dtS < 0.09) on = Math.max(on, 1 - dtS / 0.09);
+        if (dtS >= 0 && dtS < 0.07) on = Math.max(on, 1 - dtS / 0.07);
       }
       if (b.lit > 0) {
         on = 1;
         b.lit--;
       }
-      const tail = Math.max(0, 1 - b.age / b.life) * 0.5; // afterglow in the air
-      const a = Math.max(on, tail) * this.intensity;
+      const tail = Math.max(0, 1 - b.age / b.life) * 0.4; // afterglow in the air
+      const a = Math.max(on, tail) * I;
       if (a < 0.02) continue;
-      // bloom: a soft halo of light along the channel
-      ctx.globalAlpha = a * 0.22;
-      const hd = b.width * 14;
-      for (let i = 0; i < b.pts.length; i += 6) {
-        const q = b.pts[i];
-        ctx.drawImage(this.glow, anchor.x + q.x - hd / 2, anchor.y + q.y - hd / 2, hd, hd);
-      }
-      this.stroke(ctx, b.pts, anchor.x, anchor.y, b.width, a);
-      for (const br of b.branches) this.stroke(ctx, br, anchor.x, anchor.y, b.width * 0.55, a * 0.8);
+      strokeBolt(ctx, b.pts, anchor.x, anchor.y, b.width, a, this.st, P);
+      for (const br of b.branches) strokeBolt(ctx, br, anchor.x, anchor.y, b.width * 0.55, a * 0.75, this.st, P);
       // hot point where the bolt ends
-      ctx.globalAlpha = a;
-      const d = s * 0.7;
-      ctx.drawImage(this.glow, anchor.x + b.end.x - d / 2, anchor.y + b.end.y - d / 2, d, d);
+      P.spot(anchor.x + b.end.x, anchor.y + b.end.y, s * 0.18, a * 0.8, this.st.stroke[1]);
     }
 
+    ctx.lineCap = "round";
     for (const p of this.sparks) {
       const f = p.age / p.life;
-      ctx.globalAlpha = (1 - f) * this.intensity;
+      ctx.globalAlpha = (1 - f) * I;
       ctx.strokeStyle = this.st.spark;
-      ctx.lineWidth = Math.max(0.8, p.size * (s / 140));
+      ctx.lineWidth = Math.max(0.8, p.size * (s / 160));
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x - p.vx * 0.02, p.y - p.vy * 0.02);
+      ctx.lineTo(p.x - p.vx * 0.018, p.y - p.vy * 0.018);
       ctx.stroke();
-      const d = p.size * (s / 110) * 4;
-      ctx.drawImage(this.dot, p.x - d / 2, p.y - d / 2, d, d);
     }
     ctx.restore();
+    P.end(ctx);
   }
 }
 
@@ -2317,13 +2239,14 @@ class Embers implements Effect {
       const H = ctx.canvas.height;
       const m = gl.begin(W, H);
       let any = false;
+      m.globalAlpha = 1;
       for (const p of this.prints) {
         const heat = Math.pow(1 - p.age / p.life, 1.7);
         if (heat < 0.25) continue;
         any = true;
-        m.globalAlpha = (heat - 0.25) * 0.95;
-        const r1 = p.s * 0.3;
-        const r2 = p.s * 0.2;
+        const k = Math.min(1, (heat - 0.25) * 2);
+        const r1 = p.s * 0.34 * k;
+        const r2 = p.s * 0.23 * k;
         m.drawImage(this.blob, p.x + p.s * 0.12 - r1, p.y - p.s * 0.06 - r1, r1 * 2, r1 * 2);
         m.drawImage(this.blob, p.x - p.s * 0.26 - r2, p.y - p.s * 0.05 - r2, r2 * 2, r2 * 2);
       }
@@ -2332,8 +2255,9 @@ class Embers implements Effect {
         const fire = gl.renderFire({
           t: this.t,
           dir: { x: Math.max(-0.8, Math.min(0.8, air.x / (e.scale * 6))), y: -1 },
-          size: e.scale * 0.55,
+          len: e.scale * 0.45,
           palette: "lava",
+          detail: 1.6,
         });
         ctx.globalCompositeOperation = "lighter";
         ctx.globalAlpha = 1;
@@ -2865,14 +2789,20 @@ class Wings implements Effect {
 }
 
 /* ═══════════════════════ HEADWEAR — CORONA ═════════════════════════
-   A total solar eclipse, worn. The head is the moon: a ring of fire
-   burns around it (the fire shader, licking outward from the centre),
-   prominences loop off the rim and fall back, faint streamers reach
-   out into the dark, and a thin chromosphere line hugs the edge. When
-   the chip is read, a diamond-ring flash breaks out on one side.
-   Higher levels widen the ring and throw bigger, more frequent flares. */
+   A total solar eclipse, worn. The head is the moon. Right at its edge
+   the inner corona burns white-gold and falls off fast into the dark;
+   past it, long pearl streamers reach out along a tilted axis, short
+   plumes everywhere else, so it is uneven the way a real corona is.
+   Pink-red prominences loop up off the limb and sink back, and when the
+   chip is read a diamond ring breaks out on one side.
+   Level I is the limb and a short corona. Level II stretches the
+   streamers and brings the prominences. The full effect adds Baily's
+   beads that glint along the edge. */
 
-type Prominence = { a0: number; a1: number; h: number; age: number; life: number };
+type Prominence = { a0: number; span: number; h: number; age: number; life: number };
+type Streamer = { a: number; len: number; w: number; seed: number; curl: number };
+
+const TAU = Math.PI * 2;
 
 class Corona implements Effect {
   private t = 0;
@@ -2880,21 +2810,29 @@ class Corona implements Effect {
   private head: Emitter["head"] | null = null;
   private last: Emitter | null = null;
   private loops: Prominence[] = [];
-  private loopAt = 0.4;
-  private sparks: P[] = [];
+  private loopAt = 0.3;
   private flash: { a: number; age: number } | null = null;
-  private blob = softSprite("rgba(255,255,255,1)", 64);
-  private glow = softSprite("rgba(255,140,90,0.55)", 128);
-  private flare = softSprite("rgba(255,255,255,1)", 128, 0.05);
-  private dot = softSprite("rgba(255,210,150,1)", 16, 0.3);
-  private rays: { a: number; len: number; w: number; seed: number }[] = [];
+  private streamers: Streamer[] = [];
+  private plumes: Streamer[] = [];
+  private soft: HTMLCanvasElement | null = null;
+  private star = glintSprite("rgba(255,250,240,1)", 128);
+  private bead = softSprite("rgba(255,252,244,1)", 32, 0.2);
 
   constructor() {
-    // streamers: uneven, like a real corona, longer near the "equator"
-    for (let i = 0; i < 34; i++) {
-      const a = (i / 34) * Math.PI * 2 + rand(-0.06, 0.06);
-      const eq = Math.abs(Math.cos(a));
-      this.rays.push({ a, len: 1.6 + 3.2 * eq * Math.random() + Math.random() * 0.8, w: rand(0.06, 0.16), seed: Math.random() * 10 });
+    // long streamers along a tilted "equator", stubby ones near the poles
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * TAU + rand(-0.09, 0.09);
+      const eq = Math.pow(Math.abs(Math.cos(a - 0.4)), 1.6);
+      this.streamers.push({
+        a,
+        len: 0.7 + 2.9 * eq * rand(0.55, 1) + rand(0, 0.4),
+        w: (0.1 + 0.22 * eq) * rand(0.7, 1.2),
+        seed: Math.random() * 10,
+        curl: rand(-0.22, 0.22),
+      });
+    }
+    for (let i = 0; i < 56; i++) {
+      this.plumes.push({ a: Math.random() * TAU, len: rand(0.35, 1.3), w: 0, seed: Math.random() * 10, curl: rand(-0.1, 0.1) });
     }
   }
 
@@ -2903,50 +2841,23 @@ class Corona implements Effect {
     if (e) this.last = e;
     if (e?.head) this.head = e.head;
     const target = intensity > 0.3 ? 1 : 0;
-    this.grow += (target - this.grow) * (1 - Math.exp(-(target ? 1.8 : 6) * dt));
+    this.grow += (target - this.grow) * (1 - Math.exp(-(target ? 1.6 : 6) * dt));
     const h = this.head;
-    const power = this.last?.power ?? 1;
-    const air = this.last?.worldVel ?? { x: 0, y: 0 };
-
-    if (h && this.grow > 0.4) {
-      this.loopAt -= dt * (0.6 + 0.6 * power);
-      if (this.loopAt <= 0) {
-        this.loopAt = rand(0.5, 1.1);
-        const a0 = Math.random() * Math.PI * 2;
-        const span = rand(0.3, 0.65);
-        this.loops.push({ a0, a1: a0 + span * (Math.random() < 0.5 ? 1 : -1), h: h.r * rand(0.5, 1.1) * (0.6 + 0.5 * power), age: 0, life: rand(1.2, 1.9) });
-      }
-      // sparks thrown off the rim
-      if (Math.random() < dt * 30 * power * this.grow && this.sparks.length < 140) {
-        const a = Math.random() * Math.PI * 2;
-        const R = h.r * 1.35;
-        const sp = h.r * rand(1.2, 3);
-        this.sparks.push({
-          x: h.c.x + Math.cos(a) * R, y: h.c.y + Math.sin(a) * R,
-          vx: Math.cos(a) * sp + (e?.bodyVel.x ?? 0) * 0.5, vy: Math.sin(a) * sp,
-          age: 0, life: rand(0.4, 0.9), size: rand(0.7, 1.4), seed: Math.random() * 10, k: 0,
-        });
+    const lv = lvl(this.last);
+    if (h && this.grow > 0.4 && lv > 1) {
+      this.loopAt -= dt * (lv === 3 ? 1 : 0.6);
+      if (this.loopAt <= 0 && this.loops.length < 4) {
+        this.loopAt = rand(0.7, 1.4);
+        this.loops.push({ a0: Math.random() * TAU, span: rand(0.18, 0.42), h: rand(0.18, 0.5), age: 0, life: rand(1.8, 3) });
       }
     }
     for (let i = this.loops.length - 1; i >= 0; i--) {
       this.loops[i].age += dt;
       if (this.loops[i].age > this.loops[i].life) this.loops.splice(i, 1);
     }
-    for (let i = this.sparks.length - 1; i >= 0; i--) {
-      const p = this.sparks[i];
-      p.age += dt;
-      if (p.age >= p.life) {
-        this.sparks.splice(i, 1);
-        continue;
-      }
-      const f = 1 - Math.exp(-2 * dt);
-      p.vx += (air.x - p.vx) * f;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-    }
     if (this.flash) {
       this.flash.age += dt;
-      if (this.flash.age > 1.1) this.flash = null;
+      if (this.flash.age > 1.4) this.flash = null;
     }
   }
 
@@ -2954,123 +2865,174 @@ class Corona implements Effect {
     this.grow = Math.max(this.grow, 0.05);
     const h = e.head;
     // the diamond ring breaks out up and forward
-    if (h) this.flash = { a: Math.atan2(h.up.y + h.fwd.y * 0.8, h.up.x + h.fwd.x * 0.8), age: 0 };
+    if (h) this.flash = { a: Math.atan2(h.up.y + h.fwd.y * 0.7, h.up.x + h.fwd.x * 0.7), age: 0 };
   }
 
   clear() {
     this.grow = 0;
     this.loops.length = 0;
-    this.sparks.length = 0;
     this.flash = null;
   }
 
   draw(ctx: CanvasRenderingContext2D) {
     const h = this.head;
-    if (!h || this.grow < 0.01) return;
-    const power = this.last?.power ?? 1;
+    const e = this.last;
+    if (!h || !e || this.grow < 0.01) return;
+    const lv = lvl(e);
+    const G = this.grow;
     const r = h.r;
     const c = h.c;
-    const R = r * (1.32 + 0.08 * power);
+    const R = r * 1.1;
     const W = ctx.canvas.width;
     const H = ctx.canvas.height;
+    const reach = (lv === 1 ? 0.45 : lv === 2 ? 0.75 : 1) * G;
+    // the corona trails a little in the air rushing past
+    const rel = { x: e.worldVel.x - e.bodyVel.x, y: e.worldVel.y - e.bodyVel.y };
+    const rl = Math.hypot(rel.x, rel.y);
+    const trail = Math.min(0.35, rl / (e.scale * 18));
+    const tx = rl > 1 ? (rel.x / rl) * trail : 0;
+    const ty = rl > 1 ? (rel.y / rl) * trail : 0;
+    const spin = this.t * 0.03;
+
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
 
-    // streamers: long, faint, slowly breathing
-    for (const ray of this.rays) {
-      const L = r * ray.len * (0.55 + 0.45 * power) * this.grow * (0.85 + 0.15 * Math.sin(this.t * 0.7 + ray.seed));
-      const x0 = c.x + Math.cos(ray.a) * R * 0.9;
-      const y0 = c.y + Math.sin(ray.a) * R * 0.9;
-      const x1 = c.x + Math.cos(ray.a) * (R + L);
-      const y1 = c.y + Math.sin(ray.a) * (R + L);
-      const nx = -Math.sin(ray.a) * r * ray.w;
-      const ny = Math.cos(ray.a) * r * ray.w;
-      const g = ctx.createLinearGradient(x0, y0, x1, y1);
-      g.addColorStop(0, "rgba(255,220,196,0.5)");
-      g.addColorStop(0.4, "rgba(255,170,150,0.16)");
-      g.addColorStop(1, "rgba(255,150,150,0)");
-      ctx.globalAlpha = this.grow;
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.moveTo(x0 + nx, y0 + ny);
-      ctx.lineTo(x1, y1);
-      ctx.lineTo(x0 - nx, y0 - ny);
-      ctx.closePath();
-      ctx.fill();
+    // soft layer, blurred by drawing small and scaling up: the inner
+    // corona and the streamers
+    const res = 0.25;
+    const soft = (this.soft = scratch(this.soft, W * res, H * res));
+    const g = soft.getContext("2d")!;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = "source-over";
+    g.clearRect(0, 0, soft.width, soft.height);
+    g.setTransform(res, 0, 0, res, 0, 0);
+    g.globalCompositeOperation = "lighter";
+    const far = R + r * 3.6 * reach;
+    const kg = g.createRadialGradient(c.x, c.y, R * 0.96, c.x, c.y, R * 2.1);
+    kg.addColorStop(0, "rgba(255,248,232,0.95)");
+    kg.addColorStop(0.12, "rgba(255,240,218,0.5)");
+    kg.addColorStop(0.4, "rgba(255,226,200,0.14)");
+    kg.addColorStop(1, "rgba(255,220,196,0)");
+    g.fillStyle = kg;
+    g.beginPath();
+    g.arc(c.x, c.y, R * 2.1, 0, TAU);
+    g.arc(c.x, c.y, R * 0.96, 0, TAU, true);
+    g.fill();
+    const sg = g.createRadialGradient(c.x, c.y, R, c.x, c.y, far);
+    sg.addColorStop(0, "rgba(255,244,226,0.55)");
+    sg.addColorStop(0.3, "rgba(255,236,214,0.2)");
+    sg.addColorStop(1, "rgba(255,230,210,0)");
+    g.fillStyle = sg;
+    for (const st of this.streamers) {
+      const a = st.a + spin;
+      const L = r * st.len * reach * (0.88 + 0.12 * Math.sin(this.t * 0.6 + st.seed));
+      const dx = Math.cos(a);
+      const dy = Math.sin(a);
+      const nx = -dy;
+      const ny = dx;
+      const w = r * st.w;
+      const x0 = c.x + dx * R * 0.96;
+      const y0 = c.y + dy * R * 0.96;
+      const x1 = c.x + dx * (R + L) + tx * L;
+      const y1 = c.y + dy * (R + L) + ty * L;
+      const mx = (x0 + x1) / 2 + nx * L * st.curl;
+      const my = (y0 + y1) / 2 + ny * L * st.curl;
+      g.beginPath();
+      g.moveTo(x0 + nx * w, y0 + ny * w);
+      g.quadraticCurveTo(mx + nx * w * 0.5, my + ny * w * 0.5, x1, y1);
+      g.quadraticCurveTo(mx - nx * w * 0.5, my - ny * w * 0.5, x0 - nx * w, y0 - ny * w);
+      g.closePath();
+      g.fill();
     }
-    // inner corona glow
-    ctx.globalAlpha = 0.55 * this.grow;
-    const gd = R * 4.2;
-    ctx.drawImage(this.glow, c.x - gd / 2, c.y - gd / 2, gd, gd);
+    ctx.globalAlpha = G;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(soft, 0, 0, W, H);
 
-    // the ring of fire and the prominences, through the fire shader
-    const gl = GLField.get();
-    if (gl) {
-      const m = gl.begin(W, H);
-      const N = 44;
-      for (let i = 0; i < N; i++) {
-        const a = (i / N) * Math.PI * 2;
-        const flick = 0.72 + 0.28 * Math.sin(this.t * 3.1 + i * 1.7) * Math.sin(this.t * 1.3 + i);
-        const br = r * (0.34 + 0.08 * power);
-        m.globalAlpha = 0.55 * this.grow * flick;
-        m.drawImage(this.blob, c.x + Math.cos(a) * R - br, c.y + Math.sin(a) * R - br, br * 2, br * 2);
-      }
-      for (const L of this.loops) {
-        const f = L.age / L.life;
-        const rise = Math.sin(Math.PI * Math.min(1, f * 1.15));
-        for (let k = 0; k <= 14; k++) {
-          const u = k / 14;
-          const a = L.a0 + (L.a1 - L.a0) * u;
-          const rr = R + L.h * Math.sin(Math.PI * u) * rise;
-          const br = r * 0.2;
-          m.globalAlpha = 0.65 * this.grow * (1 - f * 0.6);
-          m.drawImage(this.blob, c.x + Math.cos(a) * rr - br, c.y + Math.sin(a) * rr - br, br * 2, br * 2);
-        }
-      }
-      const fire = gl.renderFire({ t: this.t, dir: { x: 0, y: -1 }, size: r * (1.5 + 0.5 * power), palette: "heat", center: c });
-      ctx.globalAlpha = 1;
-      ctx.drawImage(fire, 0, 0, W, H);
-    } else {
-      // 2D fallback: a glowing ring
-      ctx.globalAlpha = this.grow;
-      ctx.strokeStyle = "rgba(255,140,60,0.9)";
-      ctx.lineWidth = r * 0.25;
+    // fine plumes: hair-thin rays that give the corona its texture
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(255,246,232,1)";
+    ctx.lineWidth = Math.max(0.6, r * 0.012);
+    for (const p of this.plumes) {
+      const a = p.a + spin;
+      const L = r * p.len * reach;
+      const x0 = c.x + Math.cos(a) * R;
+      const y0 = c.y + Math.sin(a) * R;
+      ctx.globalAlpha = 0.16 * G * (0.7 + 0.3 * Math.sin(this.t * 0.9 + p.seed));
       ctx.beginPath();
-      ctx.arc(c.x, c.y, R, 0, Math.PI * 2);
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(c.x + Math.cos(a + p.curl * 0.2) * (R + L) + tx * L, c.y + Math.sin(a + p.curl * 0.2) * (R + L) + ty * L);
       ctx.stroke();
     }
 
-    // chromosphere: a thin pink-red line hugging the moon's edge
-    ctx.globalAlpha = 0.85 * this.grow;
-    ctx.strokeStyle = "#ff4f74";
-    ctx.lineWidth = Math.max(1, r * 0.05);
-    ctx.shadowColor = "rgba(255,79,116,0.9)";
-    ctx.shadowBlur = r * 0.3;
+    // the limb: a soft bloom and a hard white line right at the edge
+    ctx.globalAlpha = 0.35 * G;
+    ctx.strokeStyle = "rgba(255,238,214,1)";
+    ctx.lineWidth = r * 0.16;
     ctx.beginPath();
-    ctx.arc(c.x, c.y, r * 1.08, 0, Math.PI * 2);
+    ctx.arc(c.x, c.y, R + r * 0.04, 0, TAU);
     ctx.stroke();
-    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 0.95 * G;
+    ctx.strokeStyle = "#fffaf0";
+    ctx.lineWidth = Math.max(1, r * 0.04);
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, R, 0, TAU);
+    ctx.stroke();
+    // chromosphere: a thread of pink-red just inside it
+    ctx.globalAlpha = 0.55 * G;
+    ctx.strokeStyle = "#ff4f82";
+    ctx.lineWidth = Math.max(0.8, r * 0.022);
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, R - r * 0.03, 0, TAU);
+    ctx.stroke();
 
-    // sparks
-    for (const p of this.sparks) {
-      const f = p.age / p.life;
-      ctx.globalAlpha = (1 - f) * this.grow;
-      const d = p.size * (r / 26) * 4;
-      ctx.drawImage(this.dot, p.x - d / 2, p.y - d / 2, d, d);
+    // prominences: loops of plasma rising off the limb and sinking back
+    for (const L of this.loops) {
+      const f = L.age / L.life;
+      const rise = Math.sin(Math.PI * Math.min(1, f * 1.1));
+      const a0 = L.a0 + spin;
+      const pts: Vec[] = [];
+      for (let k = 0; k <= 16; k++) {
+        const u = k / 16;
+        const a = a0 + L.span * u;
+        const rr = R + r * L.h * Math.sin(Math.PI * u) * rise;
+        pts.push({ x: c.x + Math.cos(a) * rr, y: c.y + Math.sin(a) * rr });
+      }
+      for (const [w, al, col] of [
+        [r * 0.11, 0.22, "#ff3c6e"],
+        [r * 0.045, 0.6, "#ff5c88"],
+        [r * 0.016, 0.9, "#ffd0dc"],
+      ] as [number, number, string][]) {
+        ctx.globalAlpha = al * G * Math.min(1, (1 - f) * 3);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = Math.max(0.8, w);
+        ctx.beginPath();
+        pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+        ctx.stroke();
+      }
+    }
+
+    // Baily's beads: points of sunlight glinting through along the edge
+    if (lv === 3) {
+      for (let i = 0; i < 5; i++) {
+        const tw = Math.sin(this.t * 1.7 + i * 2.3) * Math.sin(this.t * 0.9 + i);
+        if (tw < 0.55) continue;
+        const a = 0.9 + i * 0.28 + spin;
+        const d = r * 0.5 * (tw - 0.55) * 2.2;
+        ctx.globalAlpha = G * (tw - 0.55) * 2;
+        ctx.drawImage(this.bead, c.x + Math.cos(a) * R - d / 2, c.y + Math.sin(a) * R - d / 2, d, d);
+      }
     }
 
     // the diamond ring
     if (this.flash) {
-      const f = this.flash.age / 1.1;
-      const a = Math.pow(1 - f, 1.6);
-      const x = c.x + Math.cos(this.flash.a) * r * 1.08;
-      const y = c.y + Math.sin(this.flash.a) * r * 1.08;
+      const f = this.flash.age / 1.4;
+      const a = Math.pow(1 - f, 1.5);
+      const x = c.x + Math.cos(this.flash.a) * R;
+      const y = c.y + Math.sin(this.flash.a) * R;
+      const d = r * 3.4;
       ctx.globalAlpha = a;
-      const d = r * 3.2;
-      ctx.drawImage(this.flare, x - d / 2, y - d / 2, d, d);
-      ctx.globalAlpha = a * 0.8;
-      ctx.drawImage(this.flare, x - d * 2.2, y - d * 0.03, d * 4.4, d * 0.06);
-      ctx.drawImage(this.flare, x - d * 0.03, y - d * 1.4, d * 0.06, d * 2.8);
+      ctx.drawImage(this.star, x - d / 2, y - d / 2, d, d);
+      ctx.drawImage(this.bead, x - d * 0.2, y - d * 0.2, d * 0.4, d * 0.4);
     }
     ctx.restore();
   }
@@ -3155,9 +3117,9 @@ export class LinkArc {
     this.bolts.forEach((pts, i) => {
       const main = i === 0;
       for (const [w, al, st] of [
-        [s * (main ? 0.09 : 0.05), 0.18, grad],
-        [s * (main ? 0.03 : 0.018), 0.65, grad],
-        [s * (main ? 0.01 : 0.006), 0.95, "#ffffff"],
+        [s * (main ? 0.06 : 0.035), 0.12, grad],
+        [s * (main ? 0.018 : 0.011), 0.6, grad],
+        [s * (main ? 0.0065 : 0.0045), 0.95, "#ffffff"],
       ] as [number, number, string | CanvasGradient][]) {
         ctx.globalAlpha = this.on * al * flick * (main ? 1 : 0.6);
         ctx.strokeStyle = st;

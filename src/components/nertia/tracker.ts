@@ -325,6 +325,7 @@ export class PoseTracker {
                   ? add(head.c, mul(head.up, head.r * 0.6))
                   : neck,
         body,
+        garment: fabric.length > 2 ? [polyPath(fabric)] : undefined,
         knees: [L_KNEE, R_KNEE].filter((i) => vis(i, 0.4)).map((i) => P[i]),
         region,
         torso: { neck, pelvis, lSh: P[L_SH], rSh: P[R_SH], up, fwd, side: sideOn },
@@ -353,6 +354,14 @@ const norm = (a: Vec): Vec => {
   const m = Math.hypot(a.x, a.y) || 1;
   return { x: a.x / m, y: a.y / m };
 };
+function polyPath(poly: Vec[]): Path2D {
+  const p = new Path2D();
+  p.moveTo(poly[0].x, poly[0].y);
+  for (let i = 1; i < poly.length; i++) p.lineTo(poly[i].x, poly[i].y);
+  p.closePath();
+  return p;
+}
+
 function expand(poly: Vec[], k: number): Vec[] {
   let cx = 0;
   let cy = 0;

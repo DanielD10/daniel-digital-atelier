@@ -384,7 +384,15 @@ export default function NertiaAR({ allowCamera = true, saveStill }: Props = {}) 
         const want = effectsOf(u);
         const cur = effectsRef.current[slot];
         if (cur.length === want.length && cur.every((c, i) => c.key === want[i].key)) return cur.map((c) => c.fx);
-        const next = want.map((w) => cur.find((c) => c.key === w.key) ?? { key: w.key, fx: createEffect(w.card.engine, w.key.split(":")[1] || undefined) });
+        const next = want.map((w, i) => {
+          const item = cur.find((c) => c.key === w.key) ?? {
+            key: w.key,
+            fx: createEffect(w.card.engine, w.key.split(":")[1] || undefined),
+          };
+          // the bonus glow plays as a quiet accent so the card's own effect leads
+          item.fx.accent = i > 0;
+          return item;
+        });
         effectsRef.current[slot] = next;
         return next.map((c) => c.fx);
       };
@@ -393,8 +401,7 @@ export default function NertiaAR({ allowCamera = true, saveStill }: Props = {}) 
         for (let i = list.length - 1; i >= 0; i--) {
           const fx = list[i];
           if (em && igniteNext.current) fx.ignite(em);
-          // the bonus glow sits back so the card's own effect leads
-          fx.update(dt, em, i === 0 ? L.intensity : L.intensity * 0.5);
+          fx.update(dt, em, L.intensity);
           fx.draw(ctx);
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.globalAlpha = 1;

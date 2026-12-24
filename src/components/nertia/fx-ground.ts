@@ -7,6 +7,7 @@
 
 import {
   BOLT_STYLES,
+  BoltPainter,
   channel,
   lvl,
   rand,
@@ -47,6 +48,7 @@ export class Thunder implements Effect {
   private flash = 0;
   private glow: HTMLCanvasElement;
   private dot: HTMLCanvasElement;
+  private painter = new BoltPainter();
   private steps = 0;
 
   constructor(variant?: string) {
@@ -85,7 +87,7 @@ export class Thunder implements Effect {
         const to = { x: from.x + rand(-1.4, 1.4) * s, y: from.y + rand(0.6, 1.6) * s };
         branches.push(channel(from, to, 0.4, 4));
       }
-      this.sky.push({ x: at.x, y: at.y, pts, branches, age: 0, restrike: rand(0.06, 0.1), done: false, w: s * rand(0.035, 0.05), lit: 2 });
+      this.sky.push({ x: at.x, y: at.y, pts, branches, age: 0, restrike: rand(0.06, 0.1), done: false, w: s * rand(0.012, 0.016), lit: 2 });
       this.flash = Math.max(this.flash, lv === 3 ? 1 : 0.6);
     }
 
@@ -206,39 +208,39 @@ export class Thunder implements Effect {
 
     // charged shoes
     for (const f of e.path) {
-      ctx.globalAlpha = (0.4 + 0.2 * Math.random()) * I;
-      const d = s * 1.1;
+      ctx.globalAlpha = (0.16 + 0.1 * Math.random()) * I;
+      const d = s * 0.9;
       ctx.drawImage(this.glow, f.x - d / 2, f.y - d / 2, d, d);
     }
+    const P = this.painter;
+    P.begin(W, H);
     for (const c of this.crackle) {
-      strokeBolt(ctx, c.pts, 0, 0, s * 0.012, (1 - c.age / c.life) * I, this.st);
+      strokeBolt(ctx, c.pts, 0, 0, s * 0.005, (1 - c.age / c.life) * I, this.st, P);
     }
     for (const a of this.arcs) {
       const f = a.age / a.life;
-      strokeBolt(ctx, a.pts, a.x, a.y, s * 0.018, (1 - f) * I, this.st);
+      strokeBolt(ctx, a.pts, a.x, a.y, s * 0.0075, (1 - f) * I, this.st, P);
     }
     for (const b of this.sky) {
-      let on = Math.max(0, 1 - b.age / 0.09);
-      if (b.done) on = Math.max(on, Math.max(0, 1 - (b.age - b.restrike) / 0.09));
+      let on = Math.max(0, 1 - b.age / 0.08);
+      if (b.done) on = Math.max(on, Math.max(0, 1 - (b.age - b.restrike) / 0.08));
       if (b.lit > 0) {
         on = 1;
         b.lit--;
       }
-      const a = Math.max(on, (1 - b.age / 0.42) * 0.35) * I;
+      const a = Math.max(on, (1 - b.age / 0.42) * 0.3) * I;
       if (a < 0.02) continue;
-      ctx.globalAlpha = a * 0.25;
-      const hd = b.w * 16;
-      for (let i = 0; i < b.pts.length; i += 5) {
-        const q = b.pts[i];
-        ctx.drawImage(this.glow, b.x + q.x - hd / 2, b.y + q.y - hd / 2, hd, hd);
-      }
-      strokeBolt(ctx, b.pts, b.x, b.y, b.w, a, this.st);
-      for (const br of b.branches) strokeBolt(ctx, br, b.x, b.y, b.w * 0.5, a * 0.75, this.st);
+      strokeBolt(ctx, b.pts, b.x, b.y, b.w, a, this.st, P);
+      for (const br of b.branches) strokeBolt(ctx, br, b.x, b.y, b.w * 0.5, a * 0.7, this.st, P);
       // impact flare at the foot
-      ctx.globalAlpha = a;
-      const d = s * 1.4;
+      P.spot(b.x, b.y, s * 0.35, a, this.st.stroke[1]);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = a * 0.8;
+      const d = s * 0.9;
       ctx.drawImage(this.glow, b.x - d / 2, b.y - d / 2, d, d);
     }
+    P.end(ctx);
+    ctx.globalCompositeOperation = "lighter";
     for (const p of this.sparks) {
       const f = p.age / p.life;
       ctx.globalAlpha = (1 - f) * I;

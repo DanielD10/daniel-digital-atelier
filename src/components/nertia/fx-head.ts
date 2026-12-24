@@ -8,6 +8,7 @@
 import { GLField } from "./glfield";
 import {
   BOLT_STYLES,
+  BoltPainter,
   channel,
   glintSprite,
   lvl,
@@ -469,6 +470,7 @@ const PUFFS: [number, number, number][] = [
 ];
 
 export class Cloud implements Effect {
+  private painter = new BoltPainter();
   private t = 0;
   private grow = 0;
   private head: Head | null = null;
@@ -619,7 +621,9 @@ export class Cloud implements Effect {
     }
     if (this.bolt) {
       const a = Math.max(0, 1 - this.bolt.age / 0.3) * G;
-      strokeBolt(ctx, this.bolt.pts, c.x, c.y, h.r * 0.05, a, BOLT_STYLES.storm);
+      this.painter.begin(W, H);
+      strokeBolt(ctx, this.bolt.pts, c.x, c.y, h.r * 0.045, a, BOLT_STYLES.storm, this.painter);
+      this.painter.end(ctx);
     }
     ctx.restore();
   }
