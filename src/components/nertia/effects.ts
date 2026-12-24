@@ -36,6 +36,7 @@ import {
   levelOf,
   lvl,
   normV,
+  pathLength,
   quad,
   rampAt,
   rand,
@@ -1139,25 +1140,31 @@ class Bubbles extends System {
 }
 
 /* ═══════════════════════ FULL REFLECT — LIGHT STREAKS ══════════════
-   A long-exposure photograph, live. Streak heads are drawn into a
-   half-resolution buffer that fades a little each frame and slides
-   with the world, so light smears into silky trails. Headlights sweep
-   across now and then; where one passes, the retroreflective beads in
-   the fabric sparkle. */
+   A long-exposure photograph, live. Points of retroreflective trim on
+   the garment each paint a line of light through space: the camera
+   follows a runner, so the lines stream out behind, rising and falling
+   with every stride; a still camera records the body's own path, like
+   light painting. Each line is a hot white core in a soft colored
+   bloom, tapering as it fades. Headlights sweep across now and then;
+   where one passes, the beads in the fabric sparkle. */
 
-class Streaks extends System {
-  protected max = 560;
+type LightPt = { x: number; y: number; age: number };
+
+const STREAK_TINTS = ["#8fc8ff", "#ffffff", "#ffc488", "#c9b8ff", "#ffffff", "#9fe8ff", "#ffd7a0"];
+
+class Streaks implements Effect {
+  private t = 0;
+  private last: Emitter | null = null;
+  private intensity = 0;
+  private lines: LightPt[][] = [];
+  private painter = new BoltPainter();
   private flare: HTMLCanvasElement;
   private glint: HTMLCanvasElement;
   private sweepAt = 1.2;
   private sweeps: { x0: number; x1: number; y: number; s: number; age: number }[] = [];
   private glints: P[] = [];
-  private acc: HTMLCanvasElement[] = [];
-  private flip = 0;
-  private dt = 1 / 60;
 
   constructor() {
-    super();
     this.flare = softSprite("rgba(255,255,255,0.9)", 128, 0.04);
     this.glint = Streaks.star();
   }
@@ -1178,47 +1185,55 @@ class Streaks extends System {
     return c;
   }
 
-  protected rate(e: Emitter) {
-    return 55 + e.scale * 0.9;
-  }
-
-  protected spawn(e: Emitter, at: Vec): P {
-    const s = e.scale;
-    // streaks fly the way the air is moving relative to the wearer
-    let dx = e.worldVel.x - e.bodyVel.x;
-    let dy = e.worldVel.y - e.bodyVel.y;
-    const m = Math.hypot(dx, dy);
-    if (m < s * 1.2) {
-      // standing still: throw light outward from the body's centre
-      const c = centroid(e.path);
-      dx = at.x < c.x ? -1 : 1;
-      dy = rand(-0.12, 0.12);
-    } else {
-      dx /= m;
-      dy /= m;
-    }
-    const sp = Math.max(m * 1.4, s * 5) * rand(0.8, 1.3);
-    return {
-      x: at.x,
-      y: at.y + rand(-0.03, 0.03) * s,
-      vx: dx * sp,
-      vy: dy * sp,
-      age: 0,
-      life: rand(0.25, 0.55),
-      size: rand(0.6, 1.8),
-      seed: Math.random() * 100,
-      k: Math.random() < 0.18 ? 1 : 0,
-    };
-  }
-
-  protected step(p: P, dt: number) {
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
+  private life(e: Emitter | null) {
+    const lv = lvl(e);
+    return lv === 1 ? 0.3 : lv === 2 ? 0.5 : 0.75;
   }
 
   update(dt: number, e: Emitter | null, intensity: number) {
-    this.dt = dt;
-    super.update(dt, e, intensity);
+    this.t += dt;
+    this.intensity = intensity;
+    if (e) this.last = e;
+    const em = this.last;
+    const air = em?.worldVel ?? { x: 0, y: 0 };
+    const lv = lvl(em);
+    const n = lv === 1 ? 3 : lv === 2 ? 5 : 7;
+    const life = this.life(em);
+    while (this.lines.length < n) this.lines.push([]);
+    if (this.lines.length > n) this.lines.length = n;
+
+    // where each line is painted from: spread along the garment
+    const anchors: Vec[] = [];
+    if (e && intensity > 0.05 && e.path.length) {
+      const total = pathLength(e.path);
+      for (let i = 0; i < n; i++) {
+        // trim sits unevenly, so the lines aren't ruled like a stave
+        let d = Math.min(0.98, Math.max(0.02, (i + 0.5) / n + [0.04, -0.05, 0.02, -0.03, 0.05, -0.02, 0.03][i % 7] / n)) * total;
+        let at = e.path[e.path.length - 1];
+        for (let k = 1; k < e.path.length; k++) {
+          const a = e.path[k - 1];
+          const b = e.path[k];
+          const seg = Math.hypot(b.x - a.x, b.y - a.y);
+          if (d <= seg) {
+            at = { x: a.x + (b.x - a.x) * (d / (seg || 1)), y: a.y + (b.y - a.y) * (d / (seg || 1)) };
+            break;
+          }
+          d -= seg;
+        }
+        anchors.push(at);
+      }
+    }
+    this.lines.forEach((line, i) => {
+      for (const p of line) {
+        p.age += dt;
+        p.x += air.x * dt;
+        p.y += air.y * dt;
+      }
+      while (line.length && line[0].age > life) line.shift();
+      const a = anchors[i];
+      if (a) line.push({ x: a.x, y: a.y, age: 0 });
+    });
+
     // a car passing: its headlights sweep across the runner
     if (e && intensity > 0.5 && e.path.length) {
       this.sweepAt -= dt;
@@ -1258,105 +1273,80 @@ class Streaks extends System {
     }
   }
 
+  ignite(e: Emitter) {
+    // the first exposure: a flash off the beads
+    const c = e.path.length ? centroid(e.path) : null;
+    if (c) this.sweeps.push({ x0: c.x - e.scale * 2, x1: c.x + e.scale * 2, y: c.y, s: e.scale, age: 0 });
+  }
+
   clear() {
-    super.clear();
+    this.lines = [];
     this.sweeps.length = 0;
     this.glints.length = 0;
-    for (const c of this.acc) c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
   }
 
   draw(ctx: CanvasRenderingContext2D) {
+    const e = this.last;
+    if (!e) return;
     const W = ctx.canvas.width;
     const H = ctx.canvas.height;
-    const s0 = this.last ? this.last.scale : 100;
-    const air = this.last?.worldVel ?? { x: 0, y: 0 };
-    const r = 0.5;
-    if (this.acc.length === 0) this.acc = [document.createElement("canvas"), document.createElement("canvas")];
-    for (const c of this.acc) {
-      if (c.width !== Math.ceil(W * r) || c.height !== Math.ceil(H * r)) {
-        c.width = Math.ceil(W * r);
-        c.height = Math.ceil(H * r);
-      }
-    }
-    const prev = this.acc[this.flip];
-    const next = this.acc[1 - this.flip];
-    this.flip = 1 - this.flip;
-
-    // the exposure: last frame, faded and carried with the world
-    const g = next.getContext("2d")!;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalCompositeOperation = "copy";
-    g.globalAlpha = 0.86;
-    g.drawImage(prev, air.x * this.dt * r, air.y * this.dt * r);
-    g.globalCompositeOperation = "lighter";
-    g.setTransform(r, 0, 0, r, 0, 0);
-    g.lineCap = "round";
-    for (const p of this.ps) {
-      const f = p.age / p.life;
-      const a = Math.min(1, f * 10) * (1 - f);
-      const w = p.size * (s0 / 120) * (p.k ? 2.4 : 1.2);
-      const tx = p.x - p.vx * this.dt * 1.4;
-      const ty = p.y - p.vy * this.dt * 1.4;
-      g.globalAlpha = a * 0.5;
-      g.lineWidth = w * 2.6;
-      g.strokeStyle = "#6fa8ff";
-      g.beginPath();
-      g.moveTo(p.x, p.y - w);
-      g.lineTo(tx, ty - w);
-      g.stroke();
-      g.strokeStyle = "#ffbf73";
-      g.beginPath();
-      g.moveTo(p.x, p.y + w);
-      g.lineTo(tx, ty + w);
-      g.stroke();
-      g.globalAlpha = a;
-      g.lineWidth = w;
-      g.strokeStyle = "#ffffff";
-      g.beginPath();
-      g.moveTo(p.x, p.y);
-      g.lineTo(tx, ty);
-      g.stroke();
-    }
-
+    const s0 = e.scale;
+    const I = this.intensity;
+    const life = this.life(e);
+    const P = this.painter;
+    P.begin(W, H);
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = 1;
-    ctx.drawImage(next, 0, 0, W, H);
-
-    // crisp heads on top, so the trails start sharp
     ctx.lineCap = "round";
-    ctx.strokeStyle = "#ffffff";
-    for (const p of this.ps) {
-      const f = p.age / p.life;
-      const sp = Math.hypot(p.vx, p.vy) || 1;
-      const L = s0 * 0.12;
-      ctx.globalAlpha = Math.min(1, f * 10) * (1 - f);
-      ctx.lineWidth = Math.max(1, p.size * (s0 / 120) * (p.k ? 1.6 : 0.8));
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x - (p.vx / sp) * L, p.y - (p.vy / sp) * L);
-      ctx.stroke();
-    }
+    ctx.lineJoin = "round";
+    this.lines.forEach((line, i) => {
+      if (line.length < 3) return;
+      const tint = STREAK_TINTS[i % STREAK_TINTS.length];
+      // smooth the line so it reads as one stroke of light
+      const pts = line.map((p, k) => {
+        const a = line[Math.max(0, k - 1)];
+        const b = line[Math.min(line.length - 1, k + 1)];
+        return { x: (a.x + p.x * 2 + b.x) / 4, y: (a.y + p.y * 2 + b.y) / 4, age: p.age };
+      });
+      P.glow(pts, 0, 0, s0 * 0.09, 0.55 * I, tint);
+      // the core, in short runs that thin and fade toward the tail
+      const runs = 6;
+      const per = Math.ceil(pts.length / runs);
+      for (let r = 0; r < runs; r++) {
+        const a = r * per;
+        const b = Math.min(pts.length - 1, a + per);
+        if (b <= a) break;
+        const f = pts[a].age / life;
+        ctx.globalAlpha = Math.max(0, 1 - f) * I;
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = Math.max(0.8, s0 * 0.016 * (1 - f * 0.7));
+        ctx.beginPath();
+        ctx.moveTo(pts[a].x, pts[a].y);
+        for (let k = a + 1; k <= b; k++) ctx.lineTo(pts[k].x, pts[k].y);
+        ctx.stroke();
+      }
+    });
 
     // headlight sweeps with an anamorphic bar
     for (const w of this.sweeps) {
       const f = w.age / 0.6;
       const x = w.x0 + (w.x1 - w.x0) * f;
-      const a = Math.sin(Math.PI * f);
+      const a = Math.sin(Math.PI * f) * I;
       const d = w.s * 3;
-      ctx.globalAlpha = a * 0.5;
+      ctx.globalAlpha = a * 0.45;
       ctx.drawImage(this.flare, x - d / 2, w.y - d / 2, d, d);
-      ctx.globalAlpha = a * 0.35;
+      ctx.globalAlpha = a * 0.3;
       ctx.drawImage(this.flare, x - d * 1.8, w.y - d * 0.035, d * 3.6, d * 0.07);
     }
     // bead glints
     for (const gl of this.glints) {
       const f = gl.age / gl.life;
-      ctx.globalAlpha = Math.sin(Math.PI * f);
+      ctx.globalAlpha = Math.sin(Math.PI * f) * I;
       const d = gl.size * (s0 / 110) * 10;
       ctx.drawImage(this.glint, gl.x - d / 2, gl.y - d / 2, d, d);
     }
     ctx.restore();
+    P.end(ctx);
   }
 }
 
@@ -1376,6 +1366,7 @@ class Strike implements Effect {
   private last: Emitter | null = null;
   private intensity = 0;
   private spark: HTMLCanvasElement;
+  private painter = new BoltPainter();
   private colors: string[];
   /** ring, second ring, ribbon head, ribbon body, ribbon tail */
   private lines: string[];
@@ -1472,25 +1463,36 @@ class Strike implements Effect {
 
   draw(ctx: CanvasRenderingContext2D) {
     const s = this.last?.scale ?? 100;
+    const W = ctx.canvas.width;
+    const H = ctx.canvas.height;
+    const P = this.painter;
+    P.begin(W, H);
+    const pg = P.ctx();
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    // shockwaves: flat ellipses on the ground plane
+    // shockwaves: flat ellipses on the ground plane, glowing
     for (const r of this.ripples) {
       const f = r.age / 0.7;
       const ease = 1 - Math.pow(1 - f, 3);
       for (let k = 0; k < 2; k++) {
         const g = Math.max(0, ease - k * 0.18);
         if (g <= 0) continue;
-        const rx = r.s * (0.15 + g * 1.5);
-        ctx.globalAlpha = (1 - f) * (k ? 0.45 : 0.9);
-        ctx.strokeStyle = k ? this.lines[1] : this.lines[0];
-        ctx.lineWidth = Math.max(1, r.s * 0.022 * (1 - f * 0.6));
-        ctx.beginPath();
-        ctx.ellipse(r.x, r.y, rx, rx * 0.16, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        const rx = r.s * (0.18 + g * 1.7);
+        for (const [c, w, a] of [
+          [ctx, Math.max(1.2, r.s * 0.026 * (1 - f * 0.6)), (1 - f) * (k ? 0.5 : 0.95)],
+          [pg, r.s * 0.14, (1 - f) * (k ? 0.35 : 0.6)],
+        ] as [CanvasRenderingContext2D | null, number, number][]) {
+          if (!c) continue;
+          c.globalAlpha = a;
+          c.strokeStyle = k ? this.lines[1] : this.lines[0];
+          c.lineWidth = w;
+          c.beginPath();
+          c.ellipse(r.x, r.y, rx, rx * 0.17, 0, 0, Math.PI * 2);
+          c.stroke();
+        }
       }
       // the flash at contact
       if (f < 0.25) {
@@ -1503,6 +1505,7 @@ class Strike implements Effect {
     // light ribbons off each shoe
     for (const tr of this.trails) {
       if (tr.length < 2) continue;
+      P.glow(tr, 0, 0, s * 0.12, 0.45 * this.intensity, this.lines[3]);
       for (let i = 1; i < tr.length; i++) {
         const a = tr[i - 1];
         const b = tr[i];
@@ -1533,6 +1536,7 @@ class Strike implements Effect {
       ctx.drawImage(this.spark, p.x - d / 2, p.y - d / 2, d, d);
     }
     ctx.restore();
+    P.end(ctx);
   }
 }
 
@@ -1554,6 +1558,7 @@ type Print = {
 
 class Frost implements Effect {
   private t = 0;
+  private painter = new BoltPainter();
   private prints: Print[] = [];
   private shards: P[] = [];
   private puffs: P[] = [];
@@ -1738,19 +1743,19 @@ class Frost implements Effect {
       const m = gl.begin(W, H);
       for (const q of this.puffs) {
         const f = q.age / q.life;
-        m.globalAlpha = Math.sin(Math.PI * f) * 0.5;
-        const r = q.size * (1 + f * 1.5);
-        m.drawImage(this.blob, q.x - r, q.y - r * 0.6, r * 2, r * 1.2);
+        m.globalAlpha = Math.sin(Math.PI * f) * 0.34;
+        const r = q.size * (0.8 + f * 1.4);
+        m.drawImage(this.blob, q.x - r * 1.3, q.y - r * 0.5, r * 2.6, r);
       }
       const air = e.worldVel;
       const al = Math.hypot(air.x, air.y) || 1;
       const fog = gl.renderFog({
         t: this.t,
-        flow: { x: (air.x / al) * 0.4, y: 0.05 },
-        size: e.scale * 0.6,
+        flow: { x: (air.x / al) * 0.5, y: 0.03 },
+        size: e.scale * 0.45,
         colors: ["#d9f3ff", "#ffffff", "#9fd8ff"],
-        alpha: 1,
-        detail: 3,
+        alpha: 0.7,
+        detail: 4,
       });
       ctx.globalCompositeOperation = "screen";
       ctx.globalAlpha = 1;
@@ -1765,17 +1770,20 @@ class Frost implements Effect {
       }
     }
 
-    // icy ribbons off the shoes
+    // icy ribbons off the shoes, glowing
     ctx.globalCompositeOperation = "lighter";
+    const P = this.painter;
+    P.begin(ctx.canvas.width, ctx.canvas.height);
     for (const tr of this.trails) {
+      P.glow(tr, 0, 0, s0 * 0.1, 0.5 * this.intensity, "#5cc8ff");
       for (let i = 1; i < tr.length; i++) {
         const a = tr[i - 1];
         const b = tr[i];
         const life = 1 - b.age / 0.3;
         if (life <= 0) continue;
-        ctx.globalAlpha = life * 0.7 * this.intensity;
-        ctx.strokeStyle = life > 0.6 ? "#f2fcff" : "#7fd3ff";
-        ctx.lineWidth = Math.max(1, s0 * 0.022 * life);
+        ctx.globalAlpha = life * 0.8 * this.intensity;
+        ctx.strokeStyle = life > 0.6 ? "#f2fcff" : "#9fdcff";
+        ctx.lineWidth = Math.max(1, s0 * 0.014 * life);
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
@@ -1799,6 +1807,7 @@ class Frost implements Effect {
       ctx.fill();
     }
     ctx.restore();
+    P.end(ctx);
   }
 }
 
@@ -1981,22 +1990,22 @@ class Laurel implements Effect {
    front of the face. */
 
 class Steam extends System {
-  protected max = 220;
+  protected max = 320;
   private sprites: HTMLCanvasElement[];
-  private blob = softSprite("rgba(255,255,255,1)", 64);
   private breathAt = 0.6;
 
   constructor() {
     super();
     this.sprites = [
-      softSprite("rgba(240,244,248,0.5)", 128),
-      softSprite("rgba(226,234,242,0.45)", 128),
-      softSprite("rgba(255,255,255,0.55)", 128),
+      softSprite("rgba(236,242,248,1)", 64),
+      softSprite("rgba(222,232,242,1)", 64),
+      softSprite("rgba(255,255,255,1)", 64),
     ];
   }
 
   protected rate(e: Emitter) {
-    return 16 + e.scale * 0.2;
+    // many small, faint wisps, so the vapour reads as one plume
+    return 36 + e.scale * 0.3;
   }
 
   protected spawn(e: Emitter, at: Vec): P {
@@ -2008,9 +2017,9 @@ class Steam extends System {
       vx: e.bodyVel.x * 0.7 + up.x * r * 1.2 + rand(-0.3, 0.3) * r,
       vy: e.bodyVel.y * 0.7 + up.y * r * rand(1.2, 2.4),
       age: 0,
-      // thin and short-lived: heat coming off a head, not a cloud
-      life: rand(0.6, 1.1),
-      size: rand(0.22, 0.42) * r,
+      // thin: heat coming off a head, not a cloud
+      life: rand(0.9, 1.5),
+      size: rand(0.16, 0.3) * r,
       seed: Math.random() * 100,
       k: Math.floor(Math.random() * 3),
     };
@@ -2052,41 +2061,25 @@ class Steam extends System {
   }
 
   draw(ctx: CanvasRenderingContext2D) {
-    ctx.save();
-    const gl = GLField.get();
     const e = this.last;
-    if (gl && e) {
-      // steam as real vapour: the particles place it, the shader tears it into wisps
-      const W = ctx.canvas.width;
-      const H = ctx.canvas.height;
-      const m = gl.begin(W, H);
-      for (const p of this.ps) {
-        const f = p.age / p.life;
-        m.globalAlpha = Math.sin(Math.PI * Math.min(1, f * 1.2)) * (p.k === 2 ? 0.5 : 0.3);
-        const r = p.size * (1 + f * 1.6);
-        m.drawImage(this.blob, p.x - r, p.y - r, r * 2, r * 2);
-      }
-      const air = e.worldVel;
-      const al = Math.hypot(air.x, air.y) || 1;
-      const fog = gl.renderFog({
-        t: this.t,
-        flow: { x: (air.x / al) * 0.45, y: -0.35 },
-        size: (e.head?.r ?? e.scale * 0.27) * 3.2,
-        colors: ["#e9eef3", "#ffffff", "#c9d3dc"],
-        alpha: 0.7,
-        detail: 3.4,
-      });
-      ctx.globalCompositeOperation = "screen";
-      ctx.drawImage(fog, 0, 0, W, H);
-    } else {
-      ctx.globalCompositeOperation = "screen";
-      for (const p of this.ps) {
-        const f = p.age / p.life;
-        ctx.globalAlpha = Math.sin(Math.PI * Math.min(1, f * 1.2)) * (p.k === 2 ? 0.45 : 0.32);
-        const d = p.size * (1 + f * 2.4) * 2;
-        ctx.drawImage(this.sprites[p.k], p.x - d / 2, p.y - d / 2, d, d);
-      }
+    if (!e) return;
+    const r0 = e.head?.r ?? e.scale * 0.27;
+    ctx.save();
+    // vapour as many faint wisps, each stretched along the way it moves,
+    // so together they read as one thin plume that tears in the wind
+    ctx.globalCompositeOperation = "screen";
+    for (const p of this.ps) {
+      const f = p.age / p.life;
+      const sp = Math.hypot(p.vx, p.vy);
+      const grow = 1 + f * 2.4;
+      const len = p.size * grow * (1.4 + Math.min(2.2, sp / (r0 * 5)));
+      const wid = p.size * grow * 0.7;
+      ctx.globalAlpha = Math.sin(Math.PI * Math.min(1, f * 1.15)) * (p.k === 2 ? 0.28 : 0.17);
+      ctx.setTransform(1, 0, 0, 1, p.x, p.y);
+      ctx.rotate(Math.atan2(p.vy, p.vx) + Math.sin(this.t * 1.3 + p.seed) * 0.25);
+      ctx.drawImage(this.sprites[p.k], -len, -wid, len * 2, wid * 2);
     }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.restore();
   }
 }

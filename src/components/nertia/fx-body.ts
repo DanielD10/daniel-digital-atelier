@@ -10,7 +10,6 @@ import {
   System,
   bloom,
   bodyShapes,
-  capsulePath,
   paintShapes,
   centroid,
   glintSprite,
@@ -252,8 +251,9 @@ export class Aura implements Effect {
       ctx.drawImage(c, 0, 0, W, H);
     }
 
-    // rim: the outline grown by a hair, minus the body
-    if (st.kind !== "pulse") {
+    // rim: the outline grown by a hair, minus the body (the heartbeat
+    // keeps a faint one between beats and flares it on each beat)
+    {
       const rr = 0.6;
       const { c, g } = this.layer(this.rimC, W, H, rr);
       this.rimC = c;
@@ -263,7 +263,8 @@ export class Aura implements Effect {
       g.globalCompositeOperation = "destination-out";
       g.fillStyle = "#000";
       paintShapes(g, shapes, 0);
-      ctx.globalAlpha = (quiet ? 0.42 : 0.85) * G * (0.9 + 0.1 * breath);
+      const beat = st.kind === "pulse" ? 0.4 + 0.6 * this.flash : 0.9 + 0.1 * breath;
+      ctx.globalAlpha = (quiet ? 0.42 : 0.85) * G * beat;
       ctx.drawImage(c, 0, 0, W, H);
     }
 
@@ -273,8 +274,8 @@ export class Aura implements Effect {
       for (const f of this.rings) {
         const { c, g } = this.layer(this.ringC, W, H, rr);
         this.ringC = c;
-        const off = s * (0.04 + f * (quiet ? 0.45 : lv === 3 ? 0.95 : 0.7));
-        const band = Math.max(1.6 / rr, s * 0.03 * (1 - f * 0.5));
+        const off = s * (0.05 + f * (quiet ? 0.4 : lv === 3 ? 0.8 : 0.6));
+        const band = Math.max(1.6 / rr, s * 0.02 * (1 - f * 0.5));
         g.fillStyle = lift(st.color, 0.25);
         paintShapes(g, shapes, off + band);
         g.globalCompositeOperation = "destination-out";
@@ -884,7 +885,22 @@ export class Snow implements Effect {
   private carry = 0;
   private crystals: HTMLCanvasElement[];
   private dot = softSprite("rgba(245,250,255,1)", 16, 0.4);
-  private bokeh = softSprite("rgba(235,245,255,0.35)", 64, 0.6);
+  private bokeh = Snow.bokehSprite();
+
+  /** a flake right by the lens: an out-of-focus disc, faint, with a brighter rim */
+  private static bokehSprite(): HTMLCanvasElement {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d")!;
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, "rgba(235,245,255,0.1)");
+    grad.addColorStop(0.78, "rgba(235,245,255,0.14)");
+    grad.addColorStop(0.9, "rgba(235,245,255,0.26)");
+    grad.addColorStop(1, "rgba(235,245,255,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    return c;
+  }
 
   constructor() {
     this.crystals = [0, 1, 2].map((v) => Snow.crystal(v));
@@ -1379,6 +1395,7 @@ export class Glitch implements Effect {
   private nextBurst = 0.6;
   private copy: HTMLCanvasElement | null = null;
   private chan: HTMLCanvasElement | null = null;
+  private mask: HTMLCanvasElement | null = null;
 
   update(dt: number, e: Emitter | null, intensity: number) {
     this.t += dt;
@@ -1433,7 +1450,11 @@ export class Glitch implements Effect {
     ctx.restore();
   }
 
-  /** slices of the picture around the body jump sideways; channels split */
+  /**
+   * Slices of the runner jump sideways and the channels split. Only the
+   * body itself is copied (the background is masked away first), so no
+   * box of shifted background ever shows.
+   */
   private slice(ctx: CanvasRenderingContext2D, e: Emitter, amount: number) {
     const s = e.scale;
     const lv = lvl(e);
@@ -1446,12 +1467,26 @@ export class Glitch implements Effect {
     const by = Math.max(0, Math.floor(box.y));
     const bw = Math.min(W - bx, Math.ceil(box.w));
     const bh = Math.min(H - by, Math.ceil(box.h));
-    if (bw <= 4 || bh <= 4) return;
+    const shapes = bodyShapes(e);
+    if (bw <= 4 || bh <= 4 || !shapes.length) return;
+    // the body as a mask
+    this.mask = scratch(this.mask, bw, bh);
+    const mg = this.mask.getContext("2d")!;
+    mg.setTransform(1, 0, 0, 1, 0, 0);
+    mg.clearRect(0, 0, bw, bh);
+    mg.setTransform(1, 0, 0, 1, -bx, -by);
+    mg.fillStyle = "#fff";
+    paintShapes(mg, shapes, s * 0.02);
+    // the runner, cut out of the frame
     this.copy = scratch(this.copy, bw, bh);
     const cg = this.copy.getContext("2d")!;
+    cg.setTransform(1, 0, 0, 1, 0, 0);
     cg.globalCompositeOperation = "copy";
     cg.drawImage(ctx.canvas, bx, by, bw, bh, 0, 0, bw, bh);
+    cg.globalCompositeOperation = "destination-in";
+    cg.drawImage(this.mask, 0, 0);
     cg.globalCompositeOperation = "source-over";
+
     const n = bursting ? (lv === 1 ? 3 : lv === 2 ? 5 : 8) : 0;
     for (let i = 0; i < n; i++) {
       const sy = Math.random() * bh;
@@ -1459,19 +1494,10 @@ export class Glitch implements Effect {
       const dx = rand(-0.35, 0.35) * s;
       if (sh > 1) ctx.drawImage(this.copy, 0, sy, bw, sh, bx + dx, by + sy, bw, sh);
     }
-    if (lv > 1 && e.body?.length) {
-      // red and cyan channels pulled apart, on the body only: masking the
-      // copy to the silhouette keeps the background from tinting in a box
-      cg.globalCompositeOperation = "destination-in";
-      cg.setTransform(1, 0, 0, 1, -bx, -by);
-      cg.beginPath();
-      for (const [a, b, r] of e.body) capsulePath(cg, a, b, r * 1.3);
-      cg.fillStyle = "#fff";
-      cg.fill();
-      cg.setTransform(1, 0, 0, 1, 0, 0);
-      cg.globalCompositeOperation = "source-over";
-      this.chan = scratch(this.chan, bw, bh);
-      const g = this.chan.getContext("2d")!;
+    this.chan = scratch(this.chan, bw, bh);
+    const g = this.chan.getContext("2d")!;
+    if (lv > 1) {
+      // red and cyan channels pulled apart
       ctx.globalCompositeOperation = "lighter";
       const off = s * (bursting ? 0.07 : 0.025);
       for (const [col, dx] of [
@@ -1491,10 +1517,17 @@ export class Glitch implements Effect {
       ctx.globalCompositeOperation = "source-over";
     }
     if (lv === 3 && bursting) {
+      // scanlines across the body only
+      g.globalCompositeOperation = "copy";
+      g.fillStyle = "rgba(200,255,255,1)";
+      g.clearRect(0, 0, bw, bh);
+      g.globalCompositeOperation = "source-over";
+      for (let y = (this.t * 400) % 6; y < bh; y += Math.max(3, s * 0.03)) g.fillRect(0, y, bw, 1);
+      g.globalCompositeOperation = "destination-in";
+      g.drawImage(this.mask, 0, 0);
       ctx.globalCompositeOperation = "lighter";
-      ctx.fillStyle = "rgba(200,255,255,1)";
-      ctx.globalAlpha = 0.07;
-      for (let y = by + ((this.t * 400) % 6); y < by + bh; y += Math.max(3, s * 0.03)) ctx.fillRect(bx, y, bw, 1);
+      ctx.globalAlpha = 0.16;
+      ctx.drawImage(this.chan, bx, by);
     }
   }
 

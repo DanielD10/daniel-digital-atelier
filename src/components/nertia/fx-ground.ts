@@ -266,6 +266,7 @@ export class Thunder implements Effect {
 type Ring = { x: number; y: number; s: number; age: number; n: number };
 
 export class Ripple implements Effect {
+  private painter = new BoltPainter();
   private last: Emitter | null = null;
   private intensity = 0;
   private rings: Ring[] = [];
@@ -357,12 +358,24 @@ export class Ripple implements Effect {
       }
     }
 
+    const P = this.painter;
+    P.begin(ctx.canvas.width, ctx.canvas.height);
+    const pg = P.ctx();
     for (const r of this.rings) {
       for (let k = 0; k < Math.min(3, r.n); k++) {
         const f = (r.age - k * 0.16) / 1.1;
         if (f <= 0 || f >= 1) continue;
         const ease = 1 - Math.pow(1 - f, 2.2);
-        const rx = r.s * (0.12 + ease * 1.3);
+        const rx = r.s * (0.14 + ease * 1.45);
+        // the water glows a little where the ring passes
+        if (pg) {
+          pg.globalAlpha = (1 - f) * (k ? 0.25 : 0.45) * I;
+          pg.strokeStyle = "#6fc8ff";
+          pg.lineWidth = r.s * 0.12;
+          pg.beginPath();
+          pg.ellipse(r.x, r.y, rx, rx * 0.17, 0, 0, Math.PI * 2);
+          pg.stroke();
+        }
         ctx.globalAlpha = (1 - f) * (k ? 0.5 : 0.85) * I;
         ctx.strokeStyle = k % 2 ? "#6fc8ff" : "#d8f5ff";
         ctx.lineWidth = Math.max(1, r.s * 0.018 * (1 - f * 0.5));
@@ -402,6 +415,7 @@ export class Ripple implements Effect {
       ctx.drawImage(this.drop, d.x - r / 2, d.y - r / 2, r, r);
     }
     ctx.restore();
+    P.end(ctx);
   }
 }
 
@@ -488,7 +502,7 @@ export class Bloom implements Effect {
         s,
         age: -i * 0.05,
         life: rand(1.6, 2.3),
-        h: s * rand(0.22, 0.46) * (0.8 + 0.3 * (e.power ?? 1)),
+        h: s * rand(0.26, 0.5) * (0.8 + 0.3 * (e.power ?? 1)),
         lean: rand(-0.35, 0.35),
         k: Math.floor(Math.random() * BLOOMS.length),
         spin: Math.random() * Math.PI,
@@ -542,8 +556,10 @@ export class Bloom implements Effect {
     const order = [...this.flowers].sort((a, b) => a.y - b.y);
     for (const f of order) {
       if (f.age < 0) continue;
-      const grow = Math.min(1, f.age / 0.22);
-      const open = f.age < 0.15 ? 0 : Math.min(1.12, ((f.age - 0.15) / 0.3) * 1.12);
+      // they shoot up and open fast, so they bloom right where the foot
+      // lands instead of somewhere behind the runner
+      const grow = Math.min(1, f.age / 0.12);
+      const open = f.age < 0.06 ? 0 : Math.min(1.12, ((f.age - 0.06) / 0.22) * 1.12);
       const settle = open > 1 ? 1 + (1.12 - open) : open; // overshoot, then settle
       const wilt = Math.max(0, (f.age - (f.life - 0.6)) / 0.6);
       const alpha = (1 - wilt) * Math.min(1, I + 0.3);
@@ -576,7 +592,7 @@ export class Bloom implements Effect {
         ctx.fill();
       }
       if (settle > 0.02) {
-        const d = f.s * 0.5 * settle * (1 - wilt * 0.3);
+        const d = f.s * 0.62 * settle * (1 - wilt * 0.3);
         ctx.setTransform(1, 0, 0, 1, tipX, tipY);
         ctx.rotate(f.spin + wilt * 0.6);
         ctx.scale(1, 0.62 + 0.3 * wilt); // seen from the side, tipping as it wilts

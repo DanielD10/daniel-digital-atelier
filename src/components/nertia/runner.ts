@@ -68,9 +68,11 @@ export class DemoScene {
     finish: Finish,
     active: boolean,
   ): SceneFrame {
-    const groundY = H * 0.86;
+    // the road gets a real strip of the frame, so footwear effects have
+    // room to land above the caption
+    const groundY = H * 0.83;
     // body height: fit the frame on phones and wide desktops alike
-    const Hb = Math.min(H * 0.62, W * 0.95);
+    const Hb = Math.min(H * 0.58, W * 0.92);
     const runSpeed = Hb * 1.55; // px/s the world slides by
     const cadence = 1.42; // full gait cycles per second
 

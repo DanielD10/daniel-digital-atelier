@@ -300,18 +300,24 @@ export class Crown implements Effect {
     for (const b of this.beams) {
       const sp = spikes.find((x) => x.i === b.i % N);
       if (!sp) continue;
+      // a soft shaft of light, wide at the tip and tapering to nothing
       const f = b.age / 0.6;
-      const L = h.r * 3.4 * Math.min(1, f * 3);
-      const g = ctx.createLinearGradient(sp.tip.x, sp.tip.y, sp.tip.x + h.up.x * L, sp.tip.y + h.up.y * L);
-      g.addColorStop(0, "rgba(255,240,200,0.8)");
+      const L = h.r * 2.2 * Math.min(1, f * 3);
+      const ex = sp.tip.x + h.up.x * L;
+      const ey = sp.tip.y + h.up.y * L;
+      const g = ctx.createLinearGradient(sp.tip.x, sp.tip.y, ex, ey);
+      g.addColorStop(0, "rgba(255,240,200,0.55)");
       g.addColorStop(1, "rgba(255,240,200,0)");
-      ctx.globalAlpha = (1 - f) * G;
-      ctx.strokeStyle = g;
-      ctx.lineWidth = Math.max(1, h.r * 0.06);
+      const wx = -h.up.y * h.r * 0.09;
+      const wy = h.up.x * h.r * 0.09;
+      ctx.globalAlpha = Math.sin(Math.PI * f) * G;
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.moveTo(sp.tip.x, sp.tip.y);
-      ctx.lineTo(sp.tip.x + h.up.x * L, sp.tip.y + h.up.y * L);
-      ctx.stroke();
+      ctx.moveTo(sp.tip.x - wx, sp.tip.y - wy);
+      ctx.lineTo(ex, ey);
+      ctx.lineTo(sp.tip.x + wx, sp.tip.y + wy);
+      ctx.closePath();
+      ctx.fill();
     }
     for (const p of this.sparks) {
       const f = p.age / p.life;

@@ -393,6 +393,13 @@ export class BoltPainter {
     this.any = false;
   }
 
+  /** the bloom canvas itself, scaled to stage px, for shapes other than lines */
+  ctx(): CanvasRenderingContext2D | null {
+    if (!this.g) return null;
+    this.any = true;
+    return this.g;
+  }
+
   /** bloom along a channel */
   glow(pts: Vec[], ox: number, oy: number, w: number, a: number, color: string) {
     const g = this.g;
